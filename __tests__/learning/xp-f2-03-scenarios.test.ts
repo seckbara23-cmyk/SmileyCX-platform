@@ -421,6 +421,18 @@ describe('agent manifest: deterministic, reviewable, never sent anywhere by the 
     }
   })
 
+  it('CX-RAPID-09: every agent ends its conversation at the per-attempt cap, the same the screen and the server use', async () => {
+    const { VOICE_MAX_CONVERSATION_SECONDS } = await import('@/lib/voice/limits')
+    const { ACTIVE_SESSION_TIMEOUT_MS } = await import('@/lib/voice/session-policy')
+    expect(VOICE_MAX_CONVERSATION_SECONDS).toBe(300)
+    for (const e of manifest.personas) {
+      expect(Object.keys(e.payload.conversation_config).sort()).toEqual(['agent', 'conversation'])
+      expect(e.payload.conversation_config.conversation).toEqual({ max_duration_seconds: VOICE_MAX_CONVERSATION_SECONDS })
+    }
+    // A session still « active » a minute past the cap cannot be live: it is closed at the next start.
+    expect(ACTIVE_SESSION_TIMEOUT_MS).toBe((VOICE_MAX_CONVERSATION_SECONDS + 60) * 1000)
+  })
+
   it('the committed manifest is exactly the builder\'s output', () => {
     const expected = `${JSON.stringify(manifest, null, 2)}\n`
     if (WRITE) writeFileSync(join(root, 'lib/voice/agents.manifest.json'), expected, 'utf8')
@@ -451,7 +463,8 @@ describe('compare-agents: a read-only diff that prints hashes, never text', () =
   it('identical agent: every field matches', async () => {
     const { compareAgent } = await load()
     const rows = compareAgent(entry.payload, structuredClone(entry.payload))
-    expect(rows.length).toBe(5 + 3)
+    // CX-RAPID-09 added the sixth field: the conversation's maximum duration.
+    expect(rows.length).toBe(6 + 3)
     expect(rows.every((r: { match: boolean }) => r.match)).toBe(true)
   })
 
@@ -467,6 +480,7 @@ describe('compare-agents: a read-only diff that prints hashes, never text', () =
     expect(rows.find(r => r.field === 'prompt')!.match).toBe(false)
     expect(rows.find(r => r.field === 'retention_days')!.match).toBe(true)
     expect(rows.find(r => r.field === 'enable_auth')!.match).toBe(true)
+    expect(rows.find(r => r.field === 'max_duration_seconds')!.match).toBe(true)
     expect(rows.find(r => r.field === 'criterion ibrahima_ton_calme')!.live).toBe('absent')
     expect(rows.find(r => r.field === 'criterion old_criterion')!.live).toBe('extra')
     const printed = JSON.stringify(rows)

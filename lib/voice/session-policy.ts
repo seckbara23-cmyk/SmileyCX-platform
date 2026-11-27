@@ -2,6 +2,7 @@ import 'server-only'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isEntitlementAccessible, type EntitlementLike } from '@/lib/entitlements'
 import { VOICE_CONSENT_VERSION } from './consent-version'
+import { VOICE_ATTEMPTS_PER_LESSON, VOICE_MAX_CONVERSATION_SECONDS } from './limits'
 
 /**
  * XP-F2-01/02 — what must hold before a learner's voice session may start.
@@ -33,7 +34,13 @@ type Db = ReturnType<typeof createAdminClient>
 
 // Defined in a client-safe module: the public opening switch compares the legal texts' version with it.
 export { VOICE_CONSENT_VERSION }
-export const ACTIVE_SESSION_TIMEOUT_MS = 15 * 60 * 1000
+/**
+ * CX-RAPID-09: a voice session cannot be live past the conversation cap, so one
+ * still « active » a minute after it was a closed tab or a crash. It used to be
+ * 15 minutes, during which a learner whose tab closed mid-call was told a
+ * session was already in progress and could not try again.
+ */
+export const ACTIVE_SESSION_TIMEOUT_MS = (VOICE_MAX_CONVERSATION_SECONDS + 60) * 1000
 
 export const VOICE_CONSENT_TEXT_FR =
   'J’accepte que ma voix et le texte de mes échanges soient traités par ElevenLabs pour simuler le client et me donner un retour, ' +
@@ -61,13 +68,17 @@ export type StartRefusal = 'consent_required' | 'session_in_progress' | 'attempt
 
 export const START_REFUSAL_FR: Record<StartRefusal, string> = {
   consent_required:    'Pour utiliser l’entraînement vocal, acceptez d’abord le traitement de votre voix.',
-  session_in_progress: 'Un entraînement vocal est déjà en cours. Terminez-le avant d’en commencer un autre.',
-  attempts_exhausted:  'Vous avez utilisé tous les essais prévus pour cette leçon pendant votre période d’accès.',
+  // CX-RAPID-09: a tab closed mid-call leaves its session open until the time-out above.
+  session_in_progress: 'Un entraînement vocal est déjà en cours. Terminez-le, ou réessayez dans quelques minutes s’il a été interrompu.',
+  // CX-RAPID-09 (VOC-05): the learner must know the rest of the lesson is still theirs.
+  attempts_exhausted:  `Vous avez utilisé vos ${VOICE_ATTEMPTS_PER_LESSON} essais d’entraînement vocal pour cette leçon pendant votre période d’accès. Le reste de la leçon reste entièrement accessible.`,
   // XP-VOICE-FIX-01: the attempts belong to an access period, and only an active
   // inscription to the course opens one. An administrator reaches the lesson
   // without an inscription, and used to be told « momentanément indisponible ».
   no_access_period:    'L’entraînement vocal est lié à une inscription active à ce cours. Contactez l’équipe XP CLIENT si vous pensez qu’il s’agit d’une erreur.',
-  unavailable:         'L’entraînement vocal est momentanément indisponible.',
+  // CX-RAPID-09 (VOC-07): every path that answers this one stops before the attempt
+  // is recorded, or inside the transaction that would record it, so it is never counted.
+  unavailable:         'L’entraînement vocal est momentanément indisponible. Aucun essai n’a été décompté. Réessayez dans quelques minutes.',
 }
 
 export type StartCheck =

@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { VOICE_PERSONAS, type VoicePersona } from '@/lib/voice/personas'
 import { buildAgentConfig } from '@/lib/voice/prompt'
 import { APPROVED_TRANSCRIPT_RETENTION_DAYS } from '@/lib/voice/retention'
+import { VOICE_MAX_CONVERSATION_SECONDS } from '@/lib/voice/limits'
 
 /**
  * XP-F2-03 — the exact ElevenLabs agent payload for each persona, reproducibly.
@@ -28,9 +29,14 @@ import { APPROVED_TRANSCRIPT_RETENTION_DAYS } from '@/lib/voice/retention'
  * conversations is a provisioning decision, taken in the dashboard.
  * Deliberately absent: voice choice, turn-taking, audio saving and Zero
  * Retention Mode, which wait for the provider's written answers.
+ *
+ * Duration (CX-RAPID-09): `conversation_config.conversation.max_duration_seconds`
+ * = VOICE_MAX_CONVERSATION_SECONDS. The provider ends the call there, so one
+ * attempt can never cost more than that many minutes, whatever the browser does.
+ * Without it the provider's own default applies, which is longer.
  */
 
-export const AGENT_MANIFEST_VERSION = 'f2-agents-3'
+export const AGENT_MANIFEST_VERSION = 'f2-agents-4'
 
 export interface ElevenLabsAgentPayload {
   readonly name: string
@@ -40,6 +46,7 @@ export interface ElevenLabsAgentPayload {
       readonly language: 'fr'
       readonly prompt: { readonly prompt: string }
     }
+    readonly conversation: { readonly max_duration_seconds: number }
   }
   readonly platform_settings: {
     readonly auth: { readonly enable_auth: true }
@@ -65,6 +72,7 @@ export function toAgentPayload(p: VoicePersona): ElevenLabsAgentPayload {
         language: cfg.language,
         prompt: { prompt: cfg.systemPrompt },
       },
+      conversation: { max_duration_seconds: VOICE_MAX_CONVERSATION_SECONDS },
     },
     platform_settings: {
       auth: { enable_auth: true },

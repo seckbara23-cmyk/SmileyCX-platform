@@ -24,7 +24,7 @@ import { withinInputBounds } from '@/lib/validation/input-bounds'
 import { createLogger } from '@/lib/logger'
 import { AI_COACH_ENABLED, VOICE_CLOSED_MESSAGE } from '@/lib/ai/flags'
 import { voiceGateForCaller } from '@/lib/voice/access'
-import { personaBySlug, publicPersona, type PublicVoicePersona } from '@/lib/voice/personas'
+import { personaBySlug, publicPersona, type PublicVoicePersona, type VoicePersona } from '@/lib/voice/personas'
 import { checkVoiceStart, startVoiceAttempt, voiceAttemptStatus, START_REFUSAL_FR } from '@/lib/voice/session-policy'
 import { personaSelfAssessment } from '@/lib/voice/self-assessment'
 import { requestSignedUrl, fetchConversationAnalysis, ConversationId } from '@/lib/voice/elevenlabs'
@@ -69,6 +69,21 @@ async function courseIdForLesson(
     .eq('id', lesson.module_id)
     .maybeSingle()
   return (mod?.course_id as string | undefined) ?? null
+}
+
+/**
+ * CX-RAPID-09 (VOC-16): a reviewed persona runs only in the course it was
+ * written for. Its lesson is attached in the database (migration 033), so a
+ * scenario row moved to a lesson of another course must not take voice
+ * practice with it. False when the course cannot be read: fails closed.
+ */
+async function personaRunsInCourse(
+  admin: ReturnType<typeof createAdminClient>,
+  persona: VoicePersona,
+  courseId: string,
+): Promise<boolean> {
+  const { data, error } = await admin.from('courses').select('code').eq('id', courseId).maybeSingle()
+  return !error && (data?.code as string | null | undefined) === persona.course.code
 }
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -244,21 +259,22 @@ export async function fetchVoiceScenario(lessonId: string): Promise<VoiceScenari
     // XP-F2-01: the exercise is course material — no access, no scenario.
     const courseId = await courseIdForLesson(createAdminClient(), lessonId)
     const access = courseId ? await resolveCourseAccessById(courseId) : { allowed: false }
-    if (!access.allowed) return null
+    if (!courseId || !access.allowed) return null
+    // XP-F2-04, CX-RAPID-09 (VOC-16): the five reviewed scenarios and nothing else,
+    // each in its own course, whether voice is open to everyone or to a UAT.
     const persona = personaBySlug(data.slug as string)
-    // XP-F2-04: a restricted UAT covers the five reviewed scenarios and nothing else.
-    if (gate === 'uat' && !persona) return null
+    if (!persona || !(await personaRunsInCourse(createAdminClient(), persona, courseId))) return null
 
     // XPA-5A: the view exposes `voice_configured` — a boolean derived in the
     // database from provider + agent_id — so the agent id itself never has to
     // travel, not even inside this server process. The API-key check stays
     // here because the database cannot see it.
-    const voiceAvailable = data.voice_configured === true && !!process.env.ELEVENLABS_API_KEY && !!persona
+    const voiceAvailable = data.voice_configured === true && !!process.env.ELEVENLABS_API_KEY
 
     // XP-VOICE-FIX-01: the attempt counter, read before the learner starts. Read-only;
     // the start re-checks it atomically. Any failure here only hides the counter.
     let attempts: VoiceAttemptsView | null = null
-    if (voiceAvailable && persona && courseId) {
+    if (voiceAvailable) {
       const { data: { user } } = await supabase.auth.getUser()
       const status = user
         ? await voiceAttemptStatus(createAdminClient(), {
@@ -283,21 +299,17 @@ export async function fetchVoiceScenario(lessonId: string): Promise<VoiceScenari
       personaName:    data.persona_name,
       // XP-F2-03: the reviewed persona's brief wins over the older database text
       // (Ibrahima's row predates the approved document); the database is untouched.
-      situation:      persona ? persona.customer.situationFr : data.situation,
-      objectives:     persona
-        ? persona.observationCriteria.map(c => c.labelFr)
-        : (Array.isArray(data.objectives) ? (data.objectives as string[]) : []),
+      situation:      persona.customer.situationFr,
+      objectives:     persona.observationCriteria.map(c => c.labelFr),
       // XP-VOICE-FIX-01: like the brief, the reviewed persona's questions win over the database's.
-      selfAssessment: persona
-        ? personaSelfAssessment(persona)
-        : (Array.isArray(data.self_assessment) ? (data.self_assessment as SelfAssessmentQuestion[]) : []),
+      selfAssessment: personaSelfAssessment(persona),
       voiceAvailable,
       attempts,
       briefing:
         AI_COACH_ENABLED && data.briefing && typeof data.briefing === 'object'
           ? (data.briefing as VoiceBriefing)
           : null,
-      persona: persona ? publicPersona(persona) : null,
+      persona: publicPersona(persona),
     }
   } catch (e) {
     log.error({ lessonId, error: (e as Error).message }, 'fetchVoiceScenario failed')
@@ -339,13 +351,15 @@ export async function createAiSession(
     if (scErr || !scenario || !scenario.is_published) {
       return { error: 'Scénario indisponible.' }
     }
-    // XP-F2-04: a restricted UAT covers the five reviewed scenarios and nothing else.
-    if (gate === 'uat' && !personaBySlug(scenario.slug as string)) return { error: 'Scénario indisponible.' }
+    // XP-F2-04, CX-RAPID-09 (VOC-16): the five reviewed scenarios and nothing else, in every gate.
+    const persona = personaBySlug(scenario.slug as string)
+    if (!persona) return { error: 'Scénario indisponible.' }
 
     // XP-F2-01: the self-assessment is course material too.
     const courseId = scenario.lesson_id ? await courseIdForLesson(admin, scenario.lesson_id as string) : null
     const access = courseId ? await resolveCourseAccessById(courseId) : { allowed: false, reason: 'course_not_found' as const }
-    if (!access.allowed) return { error: denialMessage(access.reason ?? 'not_entitled').body }
+    if (!courseId || !access.allowed) return { error: denialMessage(access.reason ?? 'not_entitled').body }
+    if (!(await personaRunsInCourse(admin, persona, courseId))) return { error: 'Scénario indisponible.' }
 
     // XP-F2-03: the self-assessment fallback is not a voice session: no live-session
     // limit and no stale-session close apply to it (migration 066 is voice-only).
@@ -434,9 +448,10 @@ export async function startVoiceSession(
       return { error: denialMessage(access.reason ?? 'not_entitled').body, detail: devDetail(`course access denied: ${access.reason}`) }
     }
 
-    // XP-F2-01: only a reviewed persona runs (lib/voice/personas.ts).
+    // XP-F2-01: only a reviewed persona runs (lib/voice/personas.ts), and only in
+    // its own course (CX-RAPID-09, VOC-16).
     const persona = personaBySlug(scenario.slug as string)
-    if (!persona || scenario.provider !== 'elevenlabs' || !scenario.agent_id) {
+    if (!persona || scenario.provider !== 'elevenlabs' || !scenario.agent_id || !(await personaRunsInCourse(admin, persona, courseId))) {
       return { reason: 'not_configured', error: 'Pratique vocale indisponible.', detail: devDetail('persona or agent not configured') }
     }
 
@@ -458,7 +473,9 @@ export async function startVoiceSession(
     if (!signed.ok) {
       // Status only: a provider body can carry a token.
       log.error({ scenarioId, status: signed.status }, 'startVoiceSession: signed URL refused')
-      return { error: 'Connexion à la pratique vocale impossible.', detail: devDetail(`signed url: ${signed.status}`) }
+      // CX-RAPID-09 (VOC-07): a provider outage. Nothing is recorded before this
+      // point, so the learner is told it is temporary and that no attempt was used.
+      return { error: START_REFUSAL_FR.unavailable, detail: devDetail(`signed url: ${signed.status}`) }
     }
 
     // XP-F2-READY-01: the session and its attempt are written together, under a
@@ -482,7 +499,8 @@ export async function startVoiceSession(
     }
   } catch (e) {
     log.error({ error: (e as Error).message }, 'startVoiceSession failed')
-    return { error: 'Service indisponible.', detail: devDetail('unhandled') }
+    // Nothing after the atomic start can throw, so an exception here recorded no attempt.
+    return { error: START_REFUSAL_FR.unavailable, detail: devDetail('unhandled') }
   }
 }
 
