@@ -4,12 +4,25 @@ import { z } from 'zod'
 
 export const UuidSchema = z.string().uuid()
 
-export const EmailSchema = z.string().email().max(254).toLowerCase()
+/**
+ * S2-06: every message a visitor can read is French. Zod's defaults are English
+ * (« Invalid email », « String must contain at most 254 character(s) »), and the
+ * registration action shows the first issue of each field as-is, so a schema
+ * that reaches a form must name each of its messages.
+ */
+export const INVALID_EMAIL_MESSAGE = 'Adresse e-mail invalide'
+
+export const EmailSchema = z
+  .string({ required_error: 'Saisissez votre adresse e-mail', invalid_type_error: INVALID_EMAIL_MESSAGE })
+  .min(1, 'Saisissez votre adresse e-mail')
+  .email(INVALID_EMAIL_MESSAGE)
+  .max(254, 'Adresse e-mail trop longue (254 caractères au maximum)')
+  .toLowerCase()
 
 export const PasswordSchema = z
-  .string()
+  .string({ required_error: 'Saisissez votre mot de passe' })
   .min(8, 'Le mot de passe doit contenir au moins 8 caractères')
-  .max(128)
+  .max(128, 'Le mot de passe ne peut pas dépasser 128 caractères')
 
 /**
  * Password rules for NEW learner accounts (XPA-6A).
@@ -24,8 +37,8 @@ export const PasswordSchema = z
  * `Password1!`-shaped passwords.
  */
 export const NewPasswordSchema = z
-  .string()
-  .min(12, 'Le mot de passe doit contenir au moins 12 caractères')
+  .string({ required_error: 'Saisissez un mot de passe' })
+  .min(12,'Le mot de passe doit contenir au moins 12 caractères')
   .max(128, 'Le mot de passe ne peut pas dépasser 128 caractères')
   .refine(
     v => {
@@ -61,7 +74,7 @@ export const SignUpSchema = z.object({
  * cannot record acceptance of a document the user never saw.
  */
 const NameSchema = z
-  .string()
+  .string({ required_error: 'Champ obligatoire' })
   .trim()
   .min(2, 'Au moins 2 caractères')
   .max(80, 'Au maximum 80 caractères')
@@ -72,9 +85,10 @@ export const RegistrationSchema = z
     lastName:        NameSchema,
     email:           EmailSchema,
     password:        NewPasswordSchema,
-    confirmPassword: z.string(),
-    acceptedTermsVersion:   z.string().min(1).max(64),
-    acceptedPrivacyVersion: z.string().min(1).max(64),
+    confirmPassword: z.string({ required_error: 'Confirmez votre mot de passe' }),
+    // Hidden fields, but their issues still travel back to the form: French too.
+    acceptedTermsVersion:   z.string().min(1, 'Acceptez les conditions pour continuer.').max(64, 'Version des conditions invalide.'),
+    acceptedPrivacyVersion: z.string().min(1, 'Acceptez les conditions pour continuer.').max(64, 'Version des conditions invalide.'),
     captchaToken:    z.string().max(4096).optional(),
   })
   .refine(v => v.password === v.confirmPassword, {
@@ -82,7 +96,7 @@ export const RegistrationSchema = z
     path:    ['confirmPassword'],
   })
   .refine(v => !v.password.toLowerCase().includes(v.email.split('@')[0].toLowerCase()), {
-    message: 'Le mot de passe ne doit pas contenir votre adresse email.',
+    message: 'Le mot de passe ne doit pas contenir votre adresse e-mail.',
     path:    ['password'],
   })
 

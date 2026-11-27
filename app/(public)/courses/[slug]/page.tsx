@@ -14,6 +14,7 @@ import { COURSE_MODULES, COURSE_COPY } from '@/data/seed'
 // and `app/actions/enrollment.ts` still read it.
 import { PLATFORM_MODE } from '@/lib/pilot'
 import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { CUSTOMER_PAYMENT_METHODS } from '@/lib/payments/customer-methods'
 import { getPublicPathsForCourse, pathHref } from '@/lib/queries/catalogue'
 import { PUBLIC_PATHWAYS_VISIBLE } from '@/lib/catalogue/visibility'
 import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
@@ -625,7 +626,7 @@ export default async function CourseDetailPage({ params }: Props) {
                     poster={coverImage ?? undefined}
                   >
                     <source src={introVideoUrl} type="video/mp4" />
-                    Your browser does not support the video tag.
+                    Votre navigateur ne peut pas lire cette vidéo.
                   </video>
                 ) : coverImage ? (
                   <div className="relative w-full h-full">
@@ -673,8 +674,9 @@ export default async function CourseDetailPage({ params }: Props) {
                         <span className="text-lg font-extrabold text-dark">{formatPrice(price, currency)}</span>
                         <span className="text-xs text-cx-gray">Accès complet 6 mois</span>
                       </div>
+                      {/* PAI-01: only the methods PayTech actually offers; card is not one. */}
                       <div className="flex flex-wrap gap-1.5">
-                        {['🟠 Orange Money', '🔵 Wave', '💳 Carte'].map(m => (
+                        {CUSTOMER_PAYMENT_METHODS.map(m => (
                           <span key={m} className="text-xs px-2 py-0.5 bg-light rounded-full text-cx-gray">{m}</span>
                         ))}
                       </div>
