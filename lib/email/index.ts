@@ -56,6 +56,12 @@ import {
   commercialIntegrityAlertText,
   type CommercialIntegrityAlertData,
 } from './templates/price-change'
+import {
+  prospectRequestHtml,
+  prospectRequestSubject,
+  prospectRequestText,
+  type ProspectEmailData,
+} from './templates/prospect-request'
 
 const log = createLogger('email')
 
@@ -122,6 +128,104 @@ async function sendEmail(params: {
     log.error({ err, to: params.to }, 'Unexpected email send failure')
     return { success: false, error: 'Unexpected error' }
   }
+}
+
+// ── Sends whose caller must know the provider took the message ────────────────
+
+/**
+ * CX-RAPID-09 (ADM-17). What the provider answered, for a caller that must not
+ * report success on anything less than an accepted message.
+ *
+ * `sendEmail` above answers `success: true` in dry-run and does not return the
+ * provider's id, which is right for its callers and wrong for the contact form:
+ * that form told visitors « Message envoyé » while every message was lost. So
+ * acceptance here means one thing only — the provider returned no error AND an
+ * id. Dry-run, a missing sender, an error, an exception and a missing id are all
+ * `accepted: false`, each with a short code that names the cause and carries no
+ * provider text, so it can be stored and shown to an operator safely.
+ *
+ * Accepted is not delivered: delivery is confirmed by the provider's events, or
+ * by the recipient.
+ */
+export type SendReceipt =
+  | { readonly accepted: true;  readonly messageId: string }
+  | { readonly accepted: false; readonly code: string }
+
+/** A provider error name as a storable code: lower-case `[a-z0-9_]`, at most 64 characters. */
+export function providerErrorCode(name: unknown): string {
+  const raw = typeof name === 'string' ? name : ''
+  const clean = raw.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '')
+  return `provider_${clean || 'error'}`.slice(0, 64)
+}
+
+async function sendWithReceipt(params: {
+  from:     string | undefined
+  to:       string
+  replyTo?: string
+  subject:  string
+  html:     string
+  text:     string
+  tags?:    { name: string; value: string }[]
+}): Promise<SendReceipt> {
+  if (DRY_RUN) {
+    // The subject may carry what a visitor typed, so only the fact is logged.
+    log.info('[DRY RUN] Email not sent; the caller is told it was not accepted')
+    return { accepted: false, code: 'mailer_disabled' }
+  }
+  const from = params.from?.trim()
+  if (!from) {
+    log.error('Email not sent: no sender is configured')
+    return { accepted: false, code: 'sender_unconfigured' }
+  }
+
+  try {
+    const { data, error } = await getResend().emails.send({
+      from,
+      to:      params.to,
+      subject: params.subject,
+      html:    params.html,
+      text:    params.text,
+      ...(params.replyTo ? { reply_to: params.replyTo } : {}),
+      ...(params.tags ? { tags: params.tags } : {}),
+    })
+    if (error) {
+      const code = providerErrorCode((error as { name?: unknown }).name)
+      log.error({ code }, 'Resend refused the message')
+      return { accepted: false, code }
+    }
+    const id = typeof data?.id === 'string' ? data.id.trim() : ''
+    if (!id) {
+      log.error('Resend answered without a message id; treated as not accepted')
+      return { accepted: false, code: 'provider_no_message_id' }
+    }
+    return { accepted: true, messageId: id }
+  } catch {
+    // The exception text may quote the request; it is not logged.
+    log.error('Resend send threw')
+    return { accepted: false, code: 'provider_unreachable' }
+  }
+}
+
+/**
+ * A contact or quote request, to the academy's mailbox, answerable by « Répondre ».
+ * The sender is passed in: the contact action resolves it from EMAIL_FROM and never
+ * falls back to an unverified domain.
+ */
+export async function sendProspectRequestEmail(params: {
+  from:    string | undefined
+  to:      string
+  replyTo: string
+  data:    ProspectEmailData
+}): Promise<SendReceipt> {
+  return sendWithReceipt({
+    from:    params.from,
+    to:      params.to,
+    replyTo: params.replyTo,
+    subject: prospectRequestSubject(params.data),
+    html:    prospectRequestHtml(params.data),
+    text:    prospectRequestText(params.data),
+    tags:    [{ name: 'category', value: params.data.request.kind === 'quote' ? 'prospect_quote' : 'prospect_contact' }],
+  })
 }
 
 // ── Public API ────────────────────────────────────────────────────────────────
