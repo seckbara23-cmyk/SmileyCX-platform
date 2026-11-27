@@ -331,6 +331,11 @@ describe('XPA-8 B-2.3A — three attempts on a final exam', () => {
   it('no automatic reset or fourth-attempt escape hatch was invented', () => {
     const src = stripJs(read('lib/learn/assessment.ts')) + stripJs(read('app/actions/quiz.ts'))
     expect(src).not.toMatch(/reset|cooldown|bonusAttempt|extraAttempt/i)
+    // CX-RAPID-09 QUI-14: the ONE way past three is an administrator's recorded
+    // grant (migration 072), read server-side. Nothing automatic, nothing reset.
+    const action = stripJs(read('app/actions/quiz.ts'))
+    expect(action).toMatch(/attemptsAllowed = FINAL_EXAM_MAX_ATTEMPTS \+ granted/)
+    expect(action).toMatch(/grantedExamAttempts\(userId, quizId\)/)
   })
 })
 
