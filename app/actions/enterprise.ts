@@ -30,8 +30,15 @@ import {
   reconcileEnterprisePayment,
   type EnterprisePaymentRow,
 } from '@/lib/enterprise/payments'
+import { rateLimitDb } from '@/lib/rate-limit'
 
 const log = createLogger('actions/enterprise')
+
+// Account-creating paths are rate limited per acting administrator, like every
+// other path that can create an account (registration, admin provisioning).
+const IMPORT_RATE_LIMIT   = { limit: 20, windowMs: 60 * 60 * 1000 }
+const TRANSFER_RATE_LIMIT = { limit: 60, windowMs: 60 * 60 * 1000 }
+const RATE_LIMITED = 'Trop d’opérations en peu de temps. Réessayez dans une heure.'
 
 export interface EnterpriseActionResult {
   ok: boolean
@@ -251,6 +258,7 @@ export async function commitEnterpriseImport(batchId: string): Promise<Enterpris
   const admin = await requirePlatformAdmin()
   const { ip, userAgent } = await ctx()
   if (!Uuid.safeParse(batchId).success) return { ok: false, message: 'Import invalide.' }
+  if (!(await rateLimitDb(`enterprise-import:${admin.id}`, IMPORT_RATE_LIMIT)).success) return { ok: false, message: RATE_LIMITED }
   const db = createAdminClient()
 
   const { data: batch, error: batchError } = await db.from('enterprise_import_batches')
@@ -340,6 +348,7 @@ export async function transferEnterpriseLicense(input: z.input<typeof TransferSc
   const { ip, userAgent } = await ctx()
   const parsed = TransferSchema.safeParse(input)
   if (!parsed.success) return { ok: false, message: 'Renseignez le prénom, le nom, un e-mail valide et un motif.' }
+  if (!(await rateLimitDb(`enterprise-transfer:${admin.id}`, TRANSFER_RATE_LIMIT)).success) return { ok: false, message: RATE_LIMITED }
   const d = parsed.data
   const db = createAdminClient()
 

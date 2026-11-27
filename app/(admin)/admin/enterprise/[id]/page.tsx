@@ -46,7 +46,7 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
   const [{ data: org }, { data: lines }, { data: payments }, { data: seats }, { data: batches }] = await Promise.all([
     db.from('organizations').select('id, name, slug, industry, country').eq('id', order.organization_id).maybeSingle(),
     db.from('enterprise_order_lines').select('id, course_id, quantity, unit_price, line_total').eq('order_id', id),
-    db.from('enterprise_order_payments').select('id, reference, amount, status, provider_mode, provider_token, failure_reason, created_at, completed_at')
+    db.from('enterprise_order_payments').select('id, reference, amount, status, provider_mode, provider_token, refusal_reason, created_at, completed_at')
       .eq('order_id', id).order('created_at', { ascending: false }),
     db.from('enterprise_licenses').select('id, course_id, seat_no, status, holder_email, assigned_at, access_starts_at, access_expires_at, transferred_at')
       .eq('order_id', id).order('seat_no'),
@@ -144,7 +144,7 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
                   <td className="py-1.5 text-cx-gray">{day(p.created_at as string)}</td>
                   <td className="py-1.5 text-right">{formatFcfa(p.amount as number)}</td>
                   <td className="py-1.5 pl-3">{PAYMENT_STATUS_LABELS[p.status as string] ?? String(p.status)}</td>
-                  <td className="py-1.5 text-cx-gray font-mono">{(p.failure_reason as string | null) ?? ''}</td>
+                  <td className="py-1.5 text-cx-gray font-mono">{(p.refusal_reason as string | null) ?? ''}</td>
                 </tr>
               ))}
             </tbody>

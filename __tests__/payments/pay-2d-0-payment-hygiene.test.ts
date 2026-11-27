@@ -349,8 +349,15 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     // receiver — it asks the provider, it is never told — and it authenticates
     // every call with CRON_SECRET in constant time. Both are pinned by name, so
     // a third payment-ish route still fails.
+    // CX-RAPID-09 (B2B) added the enterprise order IPN. It is pinned by name and
+    // held to the same verification as the reviewed IPN: the shared secret, then
+    // the HMAC built from OUR stored amount and reference, then the amount itself.
     expect(payment, `payment-ish routes: ${payment.join(', ')}`)
-      .toEqual(['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+      .toEqual(['app/api/payments/paytech/enterprise-ipn/route.ts', 'app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+    const enterpriseIpn = read('app/api/payments/paytech/enterprise-ipn/route.ts')
+    expect(enterpriseIpn).toMatch(/verifySharedSecretOnly\(/)
+    expect(enterpriseIpn).toMatch(/verifyPaytechIpn\(\{[\s\S]{0,200}expected:\s*\{\s*amount:\s*Number\(payment\.amount\)/)
+    expect(enterpriseIpn).toMatch(/ipn_amount_mismatch/)
     const sweep = read('app/api/payments/paytech/reconcile/route.ts')
     expect(sweep).toMatch(/CRON_SECRET/)
     expect(sweep).toMatch(/timingSafeEqual/)
@@ -398,8 +405,7 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
   it('this slice added no migration, and 062 is untouched', () => {
     const migs = readdirSync(join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql'))
     // XP-PAYTECH-04 authored 063 (the payment state machine); it is admitted by name.
-    // CX-RAPID-09 authored 068-073, one per workstream; they are admitted by number.
-    expect(migs.filter(f => !/^0(6[89]|7[0-3])_/.test(f))).toHaveLength(64)  // XP-PAYTECH-P7 authored 067 (commercial price audit), admitted by name below
+    expect(migs).toHaveLength(65)  // XP-PAYTECH-P7 authored 067 (commercial price audit), admitted by name below
     expect(migs).toContain('067_commercial_price_audit.sql')
     expect(migs).toContain('063_payment_state_machine.sql')
     // XP-PAYTECH-05 authored 064 (payment exceptions); it is admitted by name.
@@ -408,8 +414,7 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     expect(migs).toContain('065_commercial_offers.sql')
     expect(migs.filter(f => /^06[3-9]|^0[7-9]\d|^[1-9]\d\d/.test(f)
       && f !== '063_payment_state_machine.sql' && f !== '064_payment_exceptions.sql'
-      && f !== '065_commercial_offers.sql' && f !== '067_commercial_price_audit.sql'
-      && !/^0(6[89]|7[0-3])_/.test(f)),
+      && f !== '065_commercial_offers.sql' && f !== '067_commercial_price_audit.sql' && f !== '071_enterprise_orders.sql'),
       'a migration was added').toEqual([])
     // 062's byte identity, as released.
     const { createHash } = require('crypto') as typeof import('crypto')

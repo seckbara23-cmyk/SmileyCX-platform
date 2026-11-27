@@ -152,10 +152,10 @@ create table if not exists public.enterprise_order_payments (
   provider        text        not null default 'paytech' check (provider = 'paytech'),
   provider_mode   text        not null check (provider_mode in ('test', 'live')),
   provider_token  text        unique check (provider_token is null or provider_token ~ '^[A-Za-z0-9_-]{8,128}$'),
-  checkout_url    text        check (checkout_url is null or checkout_url like 'https://paytech.sn/%'),
+  checkout_url    text        check (checkout_url is null or (checkout_url ~ '^https:' and length(checkout_url) <= 500)),  -- host enforced by the PayTech client before attach
   status          text        not null default 'pending'
                     check (status in ('pending', 'processing', 'completed', 'failed', 'cancelled', 'expired')),
-  failure_reason  text        check (failure_reason is null or length(failure_reason) <= 200),
+  refusal_reason  text        check (refusal_reason is null or length(refusal_reason) <= 200),
   last_ipn_at     timestamptz,
   created_by      uuid,
   created_at      timestamptz not null default now(),
@@ -762,7 +762,7 @@ declare
   v_row public.enterprise_order_payments%rowtype;
 begin
   if p_token is null or p_token !~ '^[A-Za-z0-9_-]{8,128}$'
-     or p_checkout_url is null or p_checkout_url not like 'https://paytech.sn/%' then
+     or p_checkout_url is null or p_checkout_url !~ '^https:' or length(p_checkout_url) > 500 then  -- the PayTech client accepts only its exact host
     raise exception 'enterprise_token_invalid' using errcode = '22023';
   end if;
   update public.enterprise_order_payments
@@ -799,7 +799,7 @@ begin
     raise exception 'enterprise_close_status_invalid' using errcode = '22023';
   end if;
   update public.enterprise_order_payments
-     set status = p_status, closed_at = now(), failure_reason = left(coalesce(p_reason, p_status), 200)
+     set status = p_status, closed_at = now(), refusal_reason = left(coalesce(p_reason, p_status), 200)
    where id = p_payment_id and status in ('pending', 'processing')
   returning * into v_row;
   if not found then
@@ -822,7 +822,7 @@ set search_path = public, pg_temp
 as $fn$
 begin
   update public.enterprise_order_payments
-     set failure_reason = coalesce(left(p_reason, 200), failure_reason),
+     set refusal_reason = coalesce(left(p_reason, 200), refusal_reason),
          last_ipn_at    = case when coalesce(p_ipn, false) then now() else last_ipn_at end
    where id = p_payment_id;
 end
@@ -881,7 +881,7 @@ begin
     raise exception 'enterprise_order_not_payable' using errcode = 'P0001';
   end if;
 
-  update public.enterprise_order_payments set status = 'completed', completed_at = now(), failure_reason = null
+  update public.enterprise_order_payments set status = 'completed', completed_at = now(), refusal_reason = null
    where id = v_pay.id;
   update public.enterprise_orders set status = 'paid', paid_at = now(), paid_payment_id = v_pay.id
    where id = v_order.id;
