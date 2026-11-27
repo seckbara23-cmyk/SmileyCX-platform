@@ -101,6 +101,8 @@ const H = vi.hoisted(() => ({
   /** CX-RAPID-09: the academy mailbox's sale notices. */
   managerNotices: [] as { to: string; data: Record<string, unknown> }[],
   managerMode: 'ok' as 'ok' | 'fail',
+  /** Only the CX-RAPID-09 engine runs the real notifier. */
+  realManagerNotices: false,
   contract: null as null | Record<string, unknown>,
 }))
 
@@ -112,6 +114,17 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => H.makeClient
 vi.mock('@/lib/catalogue/commercial-integrity', () => ({
   checkCommercialIntegrity: async () => ({ priceChanges: 0, priceChangesOutsideApp: 0, accessLinkMissing: 0, alertsSent: 0 }),
 }))
+// CX-RAPID-09: the manager's sale notices add queries to every completion and closure. The
+// main engine sits at PGlite's memory limit, so the real notifier runs only in its own
+// engine (the CX-RAPID-09 describe at the end), as the integrity check above does.
+vi.mock('@/lib/notifications/manager', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/lib/notifications/manager')>()
+  return {
+    ...orig,
+    notifyManagerOfPayment: (...args: Parameters<typeof orig.notifyManagerOfPayment>) =>
+      H.realManagerNotices ? orig.notifyManagerOfPayment(...args) : Promise.resolve('sent' as const),
+  }
+})
 vi.mock('@/lib/logger', () => {
   const make = (module: string) => {
     const rec = (level: string) => (...args: unknown[]) => { H.logs.push({ level, module, args }) }
@@ -10545,8 +10558,8 @@ describe('XP-PAYTECH-P2 — a pilot audience admits only the listed users', () =
 // Its own engine, with migration 068 applied WHOLE on top, so the ledger is real.
 describe('CX-RAPID-09 — the academy mailbox is told of each sale and failed payment, once', () => {
   const M068 = mig('068_prospect_requests.sql')
-  beforeAll(async () => { await bootEngine(); await db.exec(M068) }, 120_000)
-  afterAll(async () => { await db?.close() })
+  beforeAll(async () => { await bootEngine(); await db.exec(M068); H.realManagerNotices = true }, 120_000)
+  afterAll(async () => { H.realManagerNotices = false; await db?.close() })
   beforeEach(resetWorld)
 
   const ledger = (paymentId: string) => asSuper(
