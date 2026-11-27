@@ -15,6 +15,7 @@ import { COURSE_MODULES, COURSE_COPY } from '@/data/seed'
 import { PLATFORM_MODE } from '@/lib/pilot'
 import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
 import { CUSTOMER_PAYMENT_METHODS } from '@/lib/commerce/payment-methods'
+import { durationLabel } from '../content'
 import {
   getCourseFeatures, includedItems, NO_CLAIMED_FEATURES, type CourseFeatures,
 } from '@/lib/catalogue/course-features'
@@ -474,7 +475,8 @@ export default async function CourseDetailPage({ params }: Props) {
                     Acc&egrave;s actif
                   </span>
                 ) : isFree ? (
-                  <span className="bg-green-100 text-green-700 text-xs font-bold px-3 py-1 rounded-full">
+                  // S2-18: charter colours (orange, dark text), not green.
+                  <span className="bg-secondary text-footer text-xs font-bold px-3 py-1 rounded-full">
                     Formation gratuite
                   </span>
                 ) : (
@@ -496,7 +498,7 @@ export default async function CourseDetailPage({ params }: Props) {
               <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-cx-gray">
                 <span className="flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-primary/70 shrink-0" />
-                  {durationHours}h de contenu
+                  {durationLabel(durationHours)} de contenu
                 </span>
                 <span className="flex items-center gap-1.5">
                   <BookOpen className="w-4 h-4 text-primary/70 shrink-0" />
@@ -683,7 +685,7 @@ export default async function CourseDetailPage({ params }: Props) {
                       could not discover what any course costs. */}
                   {isFree ? (
                     <div className="flex items-baseline gap-2">
-                      <span className="text-lg font-extrabold text-success">Gratuit</span>
+                      <span className="text-sm font-extrabold px-2.5 py-0.5 rounded-full bg-secondary text-footer">Gratuit</span>
                       <span className="text-xs text-cx-gray">Acc&egrave;s sans limite de dur&eacute;e</span>
                     </div>
                   ) : (

@@ -146,7 +146,8 @@ describe('XP-LAUNCH-FINAL-08 · the three commercial offers (V4 §17)', () => {
   it('appears on the home page and under the catalogue; individual courses stay purchasable', () => {
     expect(code('app/page.tsx')).toMatch(/<CommercialOffers \/>/)
     expect(code('app/(public)/courses/page.tsx')).toMatch(/<CommercialOffers \/>/)
-    expect(code('app/(public)/courses/page.tsx')).toMatch(/<CoursesView courses=\{courses\} \/>/)
+    // CX-RAPID-09 ACC-06: the published courses, followed by the ones to come.
+    expect(code('app/(public)/courses/page.tsx')).toMatch(/<CoursesView courses=\{withUpcomingCourses\(courses\)\} \/>/)
   })
 
   it('pack prices and contents come from the database: nothing in the code hardcodes them', () => {
