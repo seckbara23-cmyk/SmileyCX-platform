@@ -1,70 +1,36 @@
 'use server'
 
-import { createLogger } from '@/lib/logger'
-import { Resend } from 'resend'
-import { BRAND_NAME } from '@/lib/brand'
+import { headers } from 'next/headers'
 import { CONTACT_RECIPIENT_EMAIL } from '@/lib/email/contact-recipient'
+import { HONEYPOT_FIELD, PROSPECT_FIELDS, ELAPSED_FIELD } from '@/lib/prospects/request'
+import { submitProspectRequest, type ProspectSubmitResult } from '@/lib/prospects/submit'
 
-const log = createLogger('contact')
+/**
+ * The /contact form — questions and enterprise quote requests (CX-RAPID-09, ADM-17).
+ *
+ * Routing is decided here and nowhere else:
+ *   * to       — CONTACT_RECIPIENT_EMAIL, the academy's official mailbox unless an
+ *                operator sets one valid override (see lib/email/contact-recipient.ts);
+ *   * from     — EMAIL_FROM, the verified sending identity. There is no fallback
+ *                sender: without it nothing can be sent, and the visitor is told so;
+ *   * reply-to — the visitor, so the manager answers with « Répondre ».
+ *
+ * Everything else — the checks, the send, the honest answer — is in
+ * lib/prospects/submit.ts. Only the named fields are read from the form.
+ */
+export async function sendContactMessage(formData: FormData): Promise<ProspectSubmitResult> {
+  const h = await headers()
+  const ip = h.get('x-forwarded-for')?.split(',')[0].trim() || h.get('x-real-ip') || 'unknown'
 
-const SERVICE_LABELS: Record<string, string> = {
-  online:      'Formation en ligne',
-  presentiel:  'Formation en présentiel',
-  autre:       'Autre',
-}
-
-export async function sendContactMessage(
-  formData: FormData,
-): Promise<{ error?: string }> {
-  const name    = (formData.get('name') as string | null)?.trim()
-  const email   = (formData.get('email') as string | null)?.trim()
-  const service = (formData.get('service') as string | null)?.trim() || 'non précisé'
-  const subject = (formData.get('subject') as string | null)?.trim()
-  const message = (formData.get('message') as string | null)?.trim()
-
-  if (!name || !email || !subject || !message) {
-    return { error: 'Veuillez remplir tous les champs obligatoires.' }
+  const raw: Record<string, string> = {}
+  for (const key of [...PROSPECT_FIELDS, HONEYPOT_FIELD, ELAPSED_FIELD]) {
+    const value = formData.get(key)
+    if (typeof value === 'string') raw[key] = value
   }
 
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    return { error: 'Adresse email invalide.' }
-  }
-
-  const serviceLabel = SERVICE_LABELS[service] ?? service
-
-  const isDryRun = process.env.EMAIL_DRY_RUN === 'true' || !process.env.RESEND_API_KEY
-
-  if (isDryRun) {
-    log.info({ name, email, service, subject }, 'Contact form submission (DRY RUN)')
-    return {}
-  }
-
-  try {
-    const resend = new Resend(process.env.RESEND_API_KEY)
-    const from = process.env.EMAIL_FROM ?? `${BRAND_NAME} <noreply@smileycx.com>`
-    // Delivery target, not the displayed address — see CONTACT_RECIPIENT_EMAIL.
-    const to   = CONTACT_RECIPIENT_EMAIL
-
-    await resend.emails.send({
-      from,
-      to,
-      reply_to: email,
-      subject: `[Contact XP Client] ${subject}`,
-      html: `
-        <p><strong>Nom :</strong> ${name}</p>
-        <p><strong>Email :</strong> ${email}</p>
-        <p><strong>Service :</strong> ${serviceLabel}</p>
-        <p><strong>Sujet :</strong> ${subject}</p>
-        <hr />
-        <p>${message.replace(/\n/g, '<br/>')}</p>
-      `,
-      text: `Nom: ${name}\nEmail: ${email}\nService: ${serviceLabel}\nSujet: ${subject}\n\n${message}`,
-    })
-
-    log.info({ email, subject }, 'Contact form sent')
-    return {}
-  } catch (err) {
-    log.error({ err }, 'Failed to send contact email')
-    return { error: 'Une erreur est survenue. Réessayez ou contactez-nous directement.' }
-  }
+  return submitProspectRequest(raw, {
+    recipient: CONTACT_RECIPIENT_EMAIL,
+    sender:    process.env.EMAIL_FROM,
+    ip,
+  })
 }
