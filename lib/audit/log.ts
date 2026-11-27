@@ -109,6 +109,11 @@ export type AuditEventType =
   | 'enterprise.license_transferred'
   | 'enterprise.license_transfer_refused'
   | 'enterprise.licenses_expired'
+  // XP-F2-01 — the learner's voice-processing consent and data rights.
+  | 'voice.consent_accepted'
+  | 'voice.consent_withdrawn'
+  | 'voice.data_deleted'
+  | 'voice.retention_purged'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'
