@@ -16,14 +16,19 @@ import 'server-only'
  *   LESSON COMPLETION   this lesson is done.              Secured by B-2.6.
  *   ASSESSMENT PASSED   this exam was passed.             Here.
  *   COURSE COMPLETED    every required lesson is done.    Derived.
- *   CERTIFICATE ELIGIBLE  completion (+ exam, if required). Here.
+ *   CERTIFICATE ELIGIBLE  completion + final exam at 80 % + access.
+ *                         lib/certificates/eligibility.ts (CX-RAPID-09).
  *
  * The audit's finding was that the last three collapse today, because no
  * assessment exists and the certificate gate skipped its quiz checks whenever
- * `PLATFORM_MODE=pilot`. Both halves are fixed: eligibility is computed from an
- * explicit per-course flag, and **`PLATFORM_MODE` is consulted nowhere in this
- * file or in the gate that uses it.** An operating mode is not an academic
- * authority — the same rule B-2.6 established for completion.
+ * `PLATFORM_MODE=pilot`. **`PLATFORM_MODE` is consulted nowhere in this file or
+ * in the gate that uses it.** An operating mode is not an academic authority —
+ * the same rule B-2.6 established for completion.
+ *
+ * CX-RAPID-09 retired the per-course `requires_final_exam` opt-in as the
+ * certificate authority: it was never turned on, so every course certified on
+ * lessons alone. A course now offers a certificate exactly when a final exam is
+ * attached to it.
  *
  * ── FINAL EXAM VERSUS FORMATIVE QUIZ ──────────────────────────────────────
  *
@@ -39,6 +44,11 @@ import 'server-only'
 
 import { createAdminClient } from '@/lib/supabase/admin'
 import { createLogger } from '@/lib/logger'
+import {
+  evaluateCertificateEligibility,
+  certificateLookupFailed,
+  type CertificateVerdict,
+} from '@/lib/certificates/eligibility'
 
 const log = createLogger('learn/assessment')
 
@@ -146,180 +156,92 @@ export async function countAttempts(userId: string, quizId: string): Promise<num
 }
 
 /**
- * Does this course require a final exam for certification?
+ * The facts a certificate decision needs, read for one learner and one course.
  *
- * ── WHY THIS TOLERATES A MISSING COLUMN ───────────────────────────────────
+ * ── CX-RAPID-09 (CER-06 / QUI-13) ─────────────────────────────────────────
  *
- * `courses.requires_final_exam` arrives with migration 047, which is NOT
- * applied in this phase. The application half of B-2.3A therefore has to run
- * against a database that does not yet have the column, exactly as the B-2.6
- * build ran before 044.
+ * This used to ask for a final exam only when `courses.requires_final_exam`
+ * was true. The flag was never turned on for any course, so every course
+ * certified on lessons alone and a learner who sat no exam received a
+ * certificate. The flag is no longer read here. A course offers a certificate
+ * when a final exam is attached to it, and the decision itself is made by
+ * `evaluateCertificateEligibility` (lib/certificates/eligibility.ts), the one
+ * rule every caller shares.
  *
- * A missing column reads as `false`, which is not a fudge: `false` is the
- * ratified default and reproduces the pre-B-2.3 certificate contract exactly
- * (lessons only). So during the pre-migration window the gate behaves precisely
- * as it does today, and it starts enforcing exams only once an operator has
- * both applied 047 and deliberately flipped a course's flag.
+ * Access is deliberately NOT decided here. Whether the learner may open the
+ * course is the entitlement seam's question; the caller asks it first and
+ * passes the answer in as `hasAccess`. Collapsing the two is what made the
+ * gate wrong in both directions before UAT-ACCESS-01.
  *
- * Any OTHER error fails CLOSED — `null` — and the caller must refuse. A
- * database that cannot answer "is an exam required?" must never be read as
- * "no exam required". `42703` is *undefined_column*, and it is the one error
- * that means "not migrated yet" rather than "something is wrong".
- */
-export async function courseRequiresFinalExam(courseId: string): Promise<boolean | null> {
-  const admin = createAdminClient()
-  const { data, error } = await admin
-    .from('courses')
-    .select('requires_final_exam')
-    .eq('id', courseId)
-    .maybeSingle()
-
-  if (error) {
-    if (error.code === '42703') return false // migration 047 not applied yet
-    log.error({ err: error.message, code: error.code, courseId },
-      'requires_final_exam lookup failed — failing closed')
-    return null
-  }
-
-  return data?.requires_final_exam === true
-}
-
-/** Why a certificate was refused. Drives the honest message and the redirect. */
-export type CertificateDenial =
-  | 'lessons_incomplete'
-  | 'final_exam_missing'
-  | 'final_exam_not_passed'
-  | 'lookup_failed'
-
-export interface CertificateEligibility {
-  eligible: boolean
-  reason?:  CertificateDenial
-  /** Present when an exam is required and exists — the page redirects to it. */
-  examQuizId?: string
-  completedLessons?: number
-  totalLessons?:     number
-}
-
-/**
- * Decide whether a learner has EARNED a certificate for a course.
- *
- * Access is deliberately NOT part of this function. Whether the learner may
- * open the course at all is the entitlement seam's question and the caller
- * asks it first; this answers only "did they do the work?". Collapsing the two
- * is what made the gate wrong in both directions before UAT-ACCESS-01.
- *
- * The contract, ratified:
- *
- *   1. every required lesson complete;  AND
- *   2. if `requires_final_exam` is false -> nothing further;
- *      if true -> an attached final exam must EXIST and have a passing attempt.
- *
- * A course flagged as requiring an exam that has none **fails closed**. That is
- * the whole reason the flag defaults to false and is flipped per course only
- * once the exam is authored: a misconfiguration must withhold a certificate,
- * never mint one.
- *
- * Best-passing-result semantics: the test is "does ANY attempt with
- * `passed = true` exist", so a later failed retry can never revoke a pass
- * already earned.
+ * Any read failure fails CLOSED with `lookup_failed`: a database that cannot
+ * answer must never be read as "eligible".
  */
 export async function resolveCertificateEligibility(
   userId:   string,
   courseId: string,
-): Promise<CertificateEligibility> {
+  opts:     { hasAccess: boolean },
+): Promise<CertificateVerdict> {
   const admin = createAdminClient()
 
-  // ── 1. Required lessons ─────────────────────────────────────────────────
-  const { data: modules, error: modErr } = await admin
-    .from('modules')
-    .select('id, lessons(id)')
-    .eq('course_id', courseId)
+  // The course outline and its final exam do not depend on each other.
+  // A quiz whose `course_id` is set IS the final exam (022's single-parent
+  // CHECK). Ordered like the exam page, so both name the same exam.
+  const [{ data: modules, error: modErr }, { data: exam, error: examErr }] = await Promise.all([
+    admin.from('modules').select('id, lessons(id)').eq('course_id', courseId),
+    admin
+      .from('quizzes')
+      .select('id, passing_score')
+      .eq('course_id', courseId)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .limit(1)
+      .maybeSingle(),
+  ])
 
-  if (modErr) {
-    log.error({ err: modErr.message, courseId }, 'module/lesson lookup failed')
-    return { eligible: false, reason: 'lookup_failed' }
+  if (modErr || examErr) {
+    log.error({ err: (modErr ?? examErr)?.message, courseId }, 'certificate facts lookup failed')
+    return certificateLookupFailed()
   }
 
   const lessonIds = (modules ?? []).flatMap(
     m => ((m.lessons ?? []) as { id: string }[]).map(l => l.id),
   )
-  const totalLessons = lessonIds.length
 
-  // A course with no lessons cannot be completed, so it cannot be certified.
-  if (totalLessons === 0) {
-    return { eligible: false, reason: 'lessons_incomplete', completedLessons: 0, totalLessons: 0 }
+  const [progress, attempts] = await Promise.all([
+    lessonIds.length > 0
+      ? admin
+          .from('lesson_progress')
+          .select('lesson_id')
+          .eq('user_id', userId)
+          .eq('is_completed', true)
+          .in('lesson_id', lessonIds)
+      : Promise.resolve({ data: [] as { lesson_id: string }[], error: null }),
+    exam
+      ? admin
+          .from('quiz_attempts')
+          .select('score, max_score')
+          .eq('user_id', userId)
+          .eq('quiz_id', exam.id as string)
+      : Promise.resolve({ data: [] as { score: number; max_score: number }[], error: null }),
+  ])
+
+  if (progress.error || attempts.error) {
+    log.error({ err: (progress.error ?? attempts.error)?.message, userId, courseId },
+      'certificate progress lookup failed')
+    return certificateLookupFailed()
   }
 
-  const { count: completed, error: progErr } = await admin
-    .from('lesson_progress')
-    .select('id', { count: 'exact', head: true })
-    .eq('user_id', userId)
-    .eq('is_completed', true)
-    .in('lesson_id', lessonIds)
+  // Distinct lessons: a duplicated progress row must never count twice.
+  const completed = new Set(((progress.data ?? []) as { lesson_id: string }[]).map(r => r.lesson_id))
 
-  if (progErr) {
-    log.error({ err: progErr.message, userId, courseId }, 'progress count failed')
-    return { eligible: false, reason: 'lookup_failed' }
-  }
-
-  const completedLessons = completed ?? 0
-  if (completedLessons < totalLessons) {
-    return { eligible: false, reason: 'lessons_incomplete', completedLessons, totalLessons }
-  }
-
-  // ── 2. The exam requirement ─────────────────────────────────────────────
-  const requiresExam = await courseRequiresFinalExam(courseId)
-  if (requiresExam === null) {
-    return { eligible: false, reason: 'lookup_failed', completedLessons, totalLessons }
-  }
-
-  if (!requiresExam) {
-    // Ratified: no exam gate. This is today's contract, preserved exactly.
-    return { eligible: true, completedLessons, totalLessons }
-  }
-
-  const { data: exam, error: examErr } = await admin
-    .from('quizzes')
-    .select('id')
-    .eq('course_id', courseId)
-    .limit(1)
-    .maybeSingle()
-
-  if (examErr) {
-    log.error({ err: examErr.message, courseId }, 'final exam lookup failed')
-    return { eligible: false, reason: 'lookup_failed', completedLessons, totalLessons }
-  }
-
-  // Flag on, no exam attached: FAIL CLOSED. Never silently certify.
-  if (!exam) {
-    log.error({ courseId },
-      'requires_final_exam is true but no course-scoped quiz exists — refusing certificate')
-    return { eligible: false, reason: 'final_exam_missing', completedLessons, totalLessons }
-  }
-
-  const { data: pass, error: passErr } = await admin
-    .from('quiz_attempts')
-    .select('id')
-    .eq('user_id', userId)
-    .eq('quiz_id', exam.id)
-    .eq('passed', true)
-    .limit(1)
-    .maybeSingle()
-
-  if (passErr) {
-    log.error({ err: passErr.message, userId, courseId }, 'exam attempt lookup failed')
-    return { eligible: false, reason: 'lookup_failed', completedLessons, totalLessons }
-  }
-
-  if (!pass) {
-    return {
-      eligible: false,
-      reason: 'final_exam_not_passed',
-      examQuizId: exam.id as string,
-      completedLessons,
-      totalLessons,
-    }
-  }
-
-  return { eligible: true, examQuizId: exam.id as string, completedLessons, totalLessons }
+  return evaluateCertificateEligibility({
+    hasAccess:        opts.hasAccess,
+    totalLessons:     lessonIds.length,
+    completedLessons: lessonIds.filter(id => completed.has(id)).length,
+    finalExam:        exam
+      ? { id: exam.id as string, passingScore: (exam.passing_score as number | null) ?? null }
+      : null,
+    attempts: ((attempts.data ?? []) as { score: number | null; max_score: number | null }[])
+      .map(a => ({ score: a.score, maxScore: a.max_score })),
+  })
 }

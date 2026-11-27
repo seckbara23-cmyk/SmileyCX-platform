@@ -36,10 +36,14 @@ describe('certificates: the CGU state the rule the platform applies', () => {
     expect(art6).toContain('reste valide après la fin de votre accès')
   })
 
-  it('matches the code: lessons first, the exam only when requires_final_exam is set', () => {
-    const src = read('lib/learn/assessment.ts')
+  // CX-RAPID-09 (CER-06): the code no longer reads requires_final_exam. Every
+  // course with a final exam requires it; a course without one issues no
+  // certificate. The CGU wording for exam-less courses is an owner decision
+  // recorded in the CX-RAPID-09 notes; this pins the code side only.
+  it('matches the code: every lesson, and the final evaluation wherever the course has one', () => {
+    const src = read('lib/certificates/eligibility.ts')
     expect(src).toContain('lessons_incomplete')
-    expect(src).toMatch(/if \(!requiresExam\)/)
+    expect(src).toMatch(/if \(!f\.finalExam\)/)
   })
 })
 

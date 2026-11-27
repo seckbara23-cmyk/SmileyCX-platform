@@ -89,6 +89,11 @@ export type AuditEventType =
   // A sweep that stops cannot report itself, so each finished run leaves this row, and
   // the admin page warns when the last one is too old. Counts only.
   | 'payment.reconciliation_sweep_finished'
+  // CX-RAPID-09 — certificate issuance by the learner's explicit action. A
+  // refusal records the rule's reasons; neither event changes course access.
+  // An administrator's override is audited by migration 069 in the database.
+  | 'certificate.issued'
+  | 'certificate.issuance_refused'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'
