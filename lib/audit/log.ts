@@ -89,6 +89,10 @@ export type AuditEventType =
   // A sweep that stops cannot report itself, so each finished run leaves this row, and
   // the admin page warns when the last one is too old. Counts only.
   | 'payment.reconciliation_sweep_finished'
+  // CX-RAPID-09 QUI-14 — an administrator allowed a learner more attempts at one
+  // final exam (migration 072). Raises a budget only: no attempt or score is
+  // deleted, and it changes nothing about who can read a course.
+  | 'assessment.attempts_granted'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'

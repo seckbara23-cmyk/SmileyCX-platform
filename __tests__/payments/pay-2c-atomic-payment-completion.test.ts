@@ -80,9 +80,9 @@ describe('PAY-2C — 062 exists, alone, as one transaction', () => {
     // with 062 is proven by executing both on PostgreSQL in
     // xp-paytech-ready-01-integration.test.ts.
     const above = f.filter(x => parseInt(x, 10) > 62)
-    expect(above, `migrations above 062 exist: ${above.join(', ')}`).toEqual(['063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql'])
+    expect(above, `migrations above 062 exist: ${above.join(', ')}`).toEqual(['063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '072_admin_support.sql'])
     const nums = f.map(x => /^(\d{3})_/.exec(x)?.[1]).filter(Boolean).map(Number)
-    expect(Math.max(...nums)).toBe(67)  // XP-PAYTECH-P7 authored 067 (price audit); 066 is the voice slice, authored on its own branch
+    expect(Math.max(...nums)).toBe(72)  // CX-RAPID-09 ADMIN authored 072 (admin support); 066 and 068-071 are authored on their own branches
     expect(new Set(nums).size, 'two migrations share a number').toBe(nums.length)
   })
 

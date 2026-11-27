@@ -1,6 +1,7 @@
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
+import CustomerSupportPanels from './CustomerSupportPanels'
 import {
   ArrowLeft, Shield, User, BookOpen, Award, GraduationCap,
   CheckCircle, Circle, ClipboardList, Trash2, Clock, TrendingUp,
@@ -298,6 +299,9 @@ export default async function AdminUserDetailPage({ params: paramsPromise }: { p
         <StatCard icon={GraduationCap} label="Certificats"   value={totalCerts}     color="text-amber-600 bg-amber-100" />
         <StatCard icon={TrendingUp}   label="Progression moy." value={totalLessons > 0 ? `${avgPct}%` : '—'} color="text-cx-gray bg-gray-100" />
       </div>
+
+      {/* CX-RAPID-09: orders, acceptance evidence, openings, exam attempts. */}
+      <CustomerSupportPanels userId={userRaw.id} />
 
       {/* ── Course progression ───────────────────────────────────────── */}
       {courseStats.length === 0 ? (
