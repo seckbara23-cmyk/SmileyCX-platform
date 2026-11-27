@@ -93,6 +93,27 @@ async function auditRefusal(userId: string, courseId: string, reasons: string[])
   })
 }
 
+/** What a client page may be told about a learner's certificate for a course. */
+export type CertificateStatus =
+  | { state: 'issued'; certificateId: string }
+  | { state: 'eligible' | 'not_eligible' | 'signed_out' | 'unavailable'; messages: string[] }
+
+/**
+ * CX-RAPID-09 (CER-01) — read-only status for pages that cannot run the rule
+ * themselves (the exam result is a client component). Writes nothing.
+ */
+export async function certificateStatusFor(p: {
+  userId:    string
+  courseId:  string
+  hasAccess: boolean
+}): Promise<CertificateStatus> {
+  const existing = await earliestValid(p.userId, p.courseId)
+  if (existing.failed) return { state: 'unavailable', messages: [certificateDenialMessage('lookup_failed')] }
+  if (existing.row) return { state: 'issued', certificateId: existing.row.id }
+  const verdict = await resolveCertificateEligibility(p.userId, p.courseId, { hasAccess: p.hasAccess })
+  return { state: verdict.eligible ? 'eligible' : 'not_eligible', messages: verdict.messages }
+}
+
 const inFlight = new Map<string, Promise<IssueCertificateResult>>()
 
 /**

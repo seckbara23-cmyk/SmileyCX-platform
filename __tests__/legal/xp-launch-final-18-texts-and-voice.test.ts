@@ -81,13 +81,16 @@ describe('identity: XP CLIENT SUARL is the entity, XP Client Consulting its bran
     }
   })
 
-  it('the footer shows the brand beside the entity; certificates keep the brand as issuer', async () => {
+  // CX-RAPID-09 (CER-02, client UAT): certificates name « XP Client Academy »
+  // as issuer. The footer and metadata keep the commercial brand.
+  it('the footer shows the brand beside the entity; certificates name XP Client Academy as issuer', async () => {
     const brand = await import('@/lib/brand')
     expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Consulting')
     expect(brand.BRAND_LEGAL_ENTITY).toBe('XP CLIENT SUARL')
+    expect(brand.CERTIFICATE_ISSUER_NAME).toBe('XP Client Academy')
     expect(read('components/layout/Footer.tsx')).toContain('© {year} {BRAND_LEGAL_NAME} — {BRAND_LEGAL_ENTITY}.')
-    expect(read('lib/pdf/CertificatePDF.tsx')).toContain('XP Client Consulting')
-    expect(read('app/(platform)/certificates/[certificateId]/CertificateView.tsx')).toContain('XP Client Consulting')
+    expect(read('lib/pdf/CertificatePDF.tsx')).toContain('CERTIFICATE_ISSUER_NAME')
+    expect(read('app/(platform)/certificates/[certificateId]/CertificateView.tsx')).toContain('CERTIFICATE_ISSUER_NAME')
   })
 })
 

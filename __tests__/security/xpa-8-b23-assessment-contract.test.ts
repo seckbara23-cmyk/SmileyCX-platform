@@ -426,7 +426,11 @@ describe('XPA-8 B-2.3A — the operating mode decides nothing academic', () => {
   it('the final-exam page reads a learner\'s pass in EVERY mode', () => {
     const s = stripJs(read('app/(learn)/learn/[courseSlug]/final-exam/page.tsx'))
     expect(s).not.toMatch(/PILOT_MODE/)
-    expect(s).toMatch(/\.eq\('passed', true\)/)
+    // CX-RAPID-09: a pass is the SCORE against the certificate threshold, not
+    // the stored flag (written at 70 %) and not a browser-stored one.
+    expect(s).toMatch(/select\('score, max_score'\)/)
+    expect(s).toMatch(/attemptMeetsThreshold/)
+    expect(s).not.toMatch(/localStorage\.getItem/)
   })
 })
 

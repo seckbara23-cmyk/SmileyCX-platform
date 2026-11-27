@@ -1,6 +1,7 @@
 import type { ReactElement } from 'react'
-import { Document, Page, Text, View, StyleSheet, Svg, Path, Circle, Line, Rect } from '@react-pdf/renderer'
+import { Document, Page, Text, View, StyleSheet, Svg, Path, Circle, Line, Rect, Image } from '@react-pdf/renderer'
 import { qrModules } from '@/lib/pdf/qr-matrix'
+import { CERTIFICATE_ISSUER_NAME, CERTIFICATE_SIGNATORY_TITLE, CERTIFICATE_SIGNATORY_ROLE } from '@/lib/brand'
 
 interface Props {
   learnerName: string
@@ -16,6 +17,16 @@ interface Props {
    * public academy domain, never the private admin portal host.
    */
   verifyUrl?: string
+  /**
+   * CX-RAPID-09 (CER-02) — the official logo, as PNG bytes read on the server
+   * (lib/certificates/assets.ts). Absent: the text wordmark is drawn instead.
+   */
+  logo?: Buffer | null
+  /**
+   * The scanned signature, only when the owner has supplied the file. Absent:
+   * the signatory's title is shown alone, with no stand-in signature.
+   */
+  signature?: Buffer | null
 }
 
 function formatDateFR(dateStr: string) {
@@ -88,6 +99,8 @@ const s = StyleSheet.create({
     marginBottom: 18,
   },
   sigBlock: { alignItems: 'center' },
+  logo: { width: 83, height: 60, marginBottom: 4, alignSelf: 'center' },
+  sigImage: { width: 110, height: 36, objectFit: 'contain', marginBottom: 2 },
   sigLine: { width: 90, height: 1, backgroundColor: '#E2E8F0', marginBottom: 4 },
   sigName: { fontSize: 7, fontFamily: 'Helvetica-Bold', color: '#1B2A4A', textAlign: 'center' },
   sigRole: { fontSize: 6, color: '#64748B', marginTop: 1, textAlign: 'center' },
@@ -137,7 +150,7 @@ function MedalSvg() {
   )
 }
 
-export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, issuedAt, verifyUrl }: Props) {
+export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, issuedAt, verifyUrl, logo, signature }: Props) {
   return (
     <Document title={`Certificat — ${learnerName}`} author="XP Client Academy">
       <Page size="A4" orientation="landscape" style={s.page}>
@@ -164,12 +177,17 @@ export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, i
         </Svg>
 
         <View style={s.body}>
-          {/* Brand */}
-          <Text style={s.brand}>
-            <Text>XP</Text>
-            <Text style={s.brandCX}> Client</Text>
-            <Text style={s.brandAcademy}> Academy</Text>
-          </Text>
+          {/* Brand — the official logo when available (CER-02), else the wordmark */}
+          {logo ? (
+            // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, not an HTML img
+            <Image src={{ data: logo, format: 'png' }} style={s.logo} />
+          ) : (
+            <Text style={s.brand}>
+              <Text>XP</Text>
+              <Text style={s.brandCX}> Client</Text>
+              <Text style={s.brandAcademy}> Academy</Text>
+            </Text>
+          )}
           <View style={s.divider} />
           <Text style={s.titleLabel}>Certificat de Réussite</Text>
 
@@ -187,13 +205,17 @@ export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, i
           <View style={s.sigRow}>
             <View style={s.sigBlock}>
               <View style={s.sigLine} />
-              <Text style={s.sigName}>XP Client Consulting</Text>
+              <Text style={s.sigName}>{CERTIFICATE_ISSUER_NAME}</Text>
               <Text style={s.sigRole}>Organisation</Text>
             </View>
             <View style={s.sigBlock}>
+              {signature ? (
+                // eslint-disable-next-line jsx-a11y/alt-text -- react-pdf Image, not an HTML img
+                <Image src={{ data: signature, format: 'png' }} style={s.sigImage} />
+              ) : null}
               <View style={s.sigLine} />
-              <Text style={s.sigName}>Directrice de Formation</Text>
-              <Text style={s.sigRole}>Responsable pédagogique</Text>
+              <Text style={s.sigName}>{CERTIFICATE_SIGNATORY_TITLE}</Text>
+              <Text style={s.sigRole}>{CERTIFICATE_SIGNATORY_ROLE}</Text>
             </View>
           </View>
 

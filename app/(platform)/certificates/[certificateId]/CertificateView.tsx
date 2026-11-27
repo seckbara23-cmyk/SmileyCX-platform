@@ -2,8 +2,13 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
+import Image from 'next/image'
 import QRCode from 'react-qr-code'
-import { Download, Printer, Linkedin, Share2, Loader2, MessageSquare } from 'lucide-react'
+import { Download, Printer, Linkedin, Share2, MessageSquare } from 'lucide-react'
+import {
+  CERTIFICATE_ISSUER_NAME, CERTIFICATE_LOGO_PATH,
+  CERTIFICATE_SIGNATORY_TITLE, CERTIFICATE_SIGNATORY_ROLE,
+} from '@/lib/brand'
 
 interface Props {
   certId: string
@@ -12,7 +17,8 @@ interface Props {
   learnerName: string
   courseTitle: string
   courseSlug?: string
-  initialPdfUrl?: string | null
+  /** CER-02: the scanned signature's URL, only when the file exists (server-checked). */
+  signatureSrc?: string | null
 }
 
 function formatDateFR(dateStr: string) {
@@ -26,10 +32,8 @@ export default function CertificateView({
   learnerName,
   courseTitle,
   courseSlug,
-  initialPdfUrl,
+  signatureSrc,
 }: Props) {
-  const [pdfUrl, setPdfUrl]           = useState<string | null>(initialPdfUrl ?? null)
-  const [generatingPdf, setGenerating] = useState(false)
   const [origin, setOrigin]           = useState('')
 
   // Capture origin client-side for share URLs
@@ -37,18 +41,13 @@ export default function CertificateView({
     setOrigin(window.location.origin)
   }, [])
 
-  // Auto-generate PDF if not yet stored
-  useEffect(() => {
-    if (pdfUrl || !certId) return
-    setGenerating(true)
-    fetch(`/api/certificates/${certId}/pdf`)
-      .then(r => r.json())
-      .then(({ pdf_url }) => { if (pdf_url) setPdfUrl(pdf_url) })
-      .catch(() => { /* silently fail — print is still available */ })
-      .finally(() => setGenerating(false))
-  }, [certId, pdfUrl])
+  // CX-RAPID-09 (CER-03): a real download. The route renders the PDF with
+  // today's branding and returns it as an attachment with a clear file name.
+  // It replaces a background generation that stored a copy in Storage and only
+  // then showed a button — which, in UAT, never appeared.
+  const downloadHref  = `/api/certificates/${certId}/download`
 
-  const verifyUrl     = `${origin}/verify-certificate/${certId}`
+  const verifyUrl    = `${origin}/verify-certificate/${certId}`
   const certPageUrl   = `${origin}/certificates/${certId}`
   const issueDate     = new Date(issuedAt)
   const issueYear     = issueDate.getFullYear()
@@ -80,21 +79,13 @@ export default function CertificateView({
           ← Mon espace
         </a>
         <div className="flex items-center gap-2">
-          {pdfUrl ? (
-            <a
-              href={pdfUrl}
-              download={`certificat-xpclient-${certNumber}.pdf`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-2 px-4 py-2 bg-success text-white text-sm font-semibold rounded-xl hover:bg-success/90 transition-colors shadow-sm"
-            >
-              <Download className="w-4 h-4" /> Télécharger PDF
-            </a>
-          ) : generatingPdf ? (
-            <span className="inline-flex items-center gap-2 px-4 py-2 bg-light text-cx-gray text-sm font-semibold rounded-xl">
-              <Loader2 className="w-4 h-4 animate-spin" /> Génération PDF…
-            </span>
-          ) : null}
+          <a
+            href={downloadHref}
+            download
+            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-white text-sm font-semibold rounded-xl hover:bg-success/90 transition-colors shadow-sm"
+          >
+            <Download className="w-4 h-4" /> Télécharger le PDF
+          </a>
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-2 px-4 py-2 bg-primary text-white text-sm font-semibold rounded-xl hover:bg-primary/90 transition-colors shadow-sm"
@@ -137,10 +128,15 @@ export default function CertificateView({
 
           {/* Header */}
           <div className="cert-header">
-            <p className="cert-brand">
-              XP<span className="cert-brand-cx"> Client</span>{' '}
-              <span className="cert-brand-academy">Academy</span>
-            </p>
+            {/* CER-02: the official logo, never a re-drawn wordmark */}
+            <Image
+              src={CERTIFICATE_LOGO_PATH}
+              alt={CERTIFICATE_ISSUER_NAME}
+              width={600}
+              height={432}
+              priority
+              className="h-16 w-auto mx-auto"
+            />
             <div className="cert-divider" />
             <p className="cert-title-label">Certificat de Réussite</p>
           </div>
@@ -173,13 +169,24 @@ export default function CertificateView({
           <div className="cert-signatures">
             <div className="cert-sig-block">
               <div className="cert-sig-line" />
-              <p className="cert-sig-name">XP Client Consulting</p>
+              <p className="cert-sig-name">{CERTIFICATE_ISSUER_NAME}</p>
               <p className="cert-sig-role">Organisation</p>
             </div>
             <div className="cert-sig-block">
+              {/* CER-02: the scanned signature appears only once supplied; until
+                  then the title stands alone, with no stand-in signature. */}
+              {signatureSrc && (
+                <Image
+                  src={signatureSrc}
+                  alt="Signature de la responsable pédagogique"
+                  width={330}
+                  height={110}
+                  className="h-10 w-auto mx-auto object-contain"
+                />
+              )}
               <div className="cert-sig-line" />
-              <p className="cert-sig-name">Directrice de Formation</p>
-              <p className="cert-sig-role">Responsable pédagogique</p>
+              <p className="cert-sig-name">{CERTIFICATE_SIGNATORY_TITLE}</p>
+              <p className="cert-sig-role">{CERTIFICATE_SIGNATORY_ROLE}</p>
             </div>
           </div>
 

@@ -40,10 +40,32 @@ export const PUBLIC_SITE_URL: string =
 export const BRAND_NAME = 'XP Client Academy'
 
 /**
- * Commercial brand of XP CLIENT SUARL — the issuer name on certificates and in
- * metadata authorship (confirmed by the owner, XP-LAUNCH-FINAL-19).
+ * Commercial brand of XP CLIENT SUARL — metadata authorship and the footer
+ * (confirmed by the owner, XP-LAUNCH-FINAL-19). NOT the certificate issuer: see
+ * CERTIFICATE_ISSUER_NAME.
  */
 export const BRAND_LEGAL_NAME = 'XP Client Consulting'
+
+/**
+ * CX-RAPID-09 (CER-02) — the organisation named on certificates, on screen, in
+ * the PDF and on the verification page. The client's UAT: « XP Client
+ * Academy », not « XP Client Consulting ».
+ */
+export const CERTIFICATE_ISSUER_NAME = BRAND_NAME
+
+/** The official logo (XP-BRAND-01), 600×432 transparent PNG, also used by the PDF. */
+export const CERTIFICATE_LOGO_PATH = '/brand/xp-client-academy-logo.png'
+
+/**
+ * Where the scanned signature goes when the owner supplies it. Optional: until
+ * the file exists, certificates show the signatory's title alone — never a
+ * placeholder signature and never an invented name.
+ */
+export const CERTIFICATE_SIGNATURE_PATH = '/brand/certificate-signature.png'
+
+/** The signatory as certificates have always named her: a title, not a person. */
+export const CERTIFICATE_SIGNATORY_TITLE = 'Directrice de Formation'
+export const CERTIFICATE_SIGNATORY_ROLE  = 'Responsable pédagogique'
 
 /**
  * The registered legal entity (RCCM SN.DKR.2026.B.38780): publisher of the

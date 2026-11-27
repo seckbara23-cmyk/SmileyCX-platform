@@ -70,6 +70,9 @@ vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => client('admin'
 vi.mock('@/lib/pilot', () => ({ get PILOT_MODE() { return state.pilot } }))
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => { throw new Error(`REDIRECT ${to}`) },
+  // The certificate button (CX-RAPID-09) is a client component; rendering it
+  // statically needs a router, never used during the render itself.
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
 }))
 vi.mock('@/app/(platform)/dashboard/ResendVerificationButton', () => ({ default: () => null }))
 
@@ -123,7 +126,8 @@ function seedDashboard(extraCompleted: string[] = []) {
       { id: 'final-a', module_id: null, course_id: 'cA' },
       { id: 'final-b', module_id: null, course_id: 'cB' },
     ],
-    quiz_attempts: [{ user_id: 'u1', quiz_id: 'final-b', passed: true }],
+    // A real attempt row carries its score (CX-RAPID-09 judges the score).
+    quiz_attempts: [{ user_id: 'u1', quiz_id: 'final-b', passed: true, score: 100, max_score: 100 }],
   }
 }
 
@@ -140,15 +144,33 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('XP-PERF-01 · dashboard: one wait after the identity check', () => {
-  it('pilot mode (production today): two sequential round trips and seven calls, whatever the number of courses', async () => {
+  it('pilot mode (production today): two sequential round trips and nine calls, whatever the number of courses', async () => {
     seedDashboard()
     const r = await html()
     expect(r.waits).toBe(2)
     expect(r.calls[0]).toBe('session:auth.getUser')
-    expect(r.calls).toHaveLength(7)
+    // CX-RAPID-09 (CER-06): the pilot used to read no quiz data at all, which
+    // is how it offered « Obtenir » on lessons alone. The attempts and every
+    // final exam now travel in the SAME round trip — two more calls, no wait.
+    expect(r.calls).toHaveLength(9)
     expect(r.calls).toContain('admin:entitlements')
     expect(r.calls.filter(c => c === 'session:lesson_progress')).toHaveLength(1)
-    expect(r.calls.some(c => c.endsWith(':quizzes') || c.endsWith(':quiz_attempts'))).toBe(false)
+    expect(r.calls.filter(c => c === 'session:quiz_attempts')).toHaveLength(1)
+    expect(r.calls.filter(c => c === 'admin:quizzes')).toHaveLength(1)
+    expect(r.calls.some(c => c === 'session:quizzes')).toBe(false)
+  })
+
+  it('pilot mode (CER-06): every lesson done but no exam pass is not « Terminée », and offers the exam, not « Obtenir »', async () => {
+    seedDashboard(['l3'])
+    const { html: page } = await html()
+    // A: three lessons done, final-a never attempted.
+    expect(page).toContain('href="/learn/a/final-exam"')
+    expect(page).toContain('Examen final non passé (80 % requis)')
+    // Only B, whose exam was passed at 100 %, offers « Obtenir ». A's card does not.
+    const cardA = page.slice(page.indexOf('Formation A'), page.indexOf('Formation B'))
+    expect(cardA).toContain('Passer l&#x27;examen final')
+    expect(cardA).not.toContain('Obtenir')
+    expect(page.match(/Obtenir/g)).toHaveLength(1)
   })
 
   it('pilot mode: the learner sees the same numbers as before', async () => {
