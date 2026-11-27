@@ -14,7 +14,10 @@ import { COURSE_MODULES, COURSE_COPY } from '@/data/seed'
 // and `app/actions/enrollment.ts` still read it.
 import { PLATFORM_MODE } from '@/lib/pilot'
 import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
-import { CUSTOMER_PAYMENT_METHODS } from '@/lib/payments/customer-methods'
+import { CUSTOMER_PAYMENT_METHODS } from '@/lib/commerce/payment-methods'
+import {
+  getCourseFeatures, includedItems, NO_CLAIMED_FEATURES, type CourseFeatures,
+} from '@/lib/catalogue/course-features'
 import { getPublicPathsForCourse, pathHref } from '@/lib/queries/catalogue'
 import { PUBLIC_PATHWAYS_VISIBLE } from '@/lib/catalogue/visibility'
 import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
@@ -168,8 +171,12 @@ export default async function CourseDetailPage({ params }: Props) {
   // A syllabus is marketing copy; lesson bodies are not. Migration 039 projects
   // exactly the former. `content`, `video_url`, `subtitle_url` and `pdf_url` are
   // structurally absent from these views, so this cannot widen into a leak.
+  // CON-08: what this course really contains (module quizzes, final exam,
+  // certificate). Read beside the syllabus, on the service-role client, as
+  // three booleans; a failed lookup claims nothing.
+  let features: CourseFeatures = NO_CLAIMED_FEATURES
   if (dbCourse) {
-    const [{ data: pubModules }, { data: pubLessons }] = await Promise.all([
+    const [{ data: pubModules }, { data: pubLessons }, courseFeatures] = await Promise.all([
       supabase
         .from('public_course_modules')
         .select('id, slug, title, order_index')
@@ -180,7 +187,9 @@ export default async function CourseDetailPage({ params }: Props) {
         .select('id, module_id, slug, title, duration_minutes, is_preview, order_index')
         .eq('course_id', dbCourse.id)
         .order('order_index'),
+      getCourseFeatures(String(dbCourse.id)),
     ])
+    features = courseFeatures
 
     const lessonsByModule = new Map<string, any[]>()
     for (const l of pubLessons ?? []) {
@@ -350,7 +359,14 @@ export default async function CourseDetailPage({ params }: Props) {
    * first draft writing it as two literals -- changing one left the other
    * still saying the opposite.
    */
-  const PURCHASE_UNAVAILABLE_NOTE = 'Inscription bientôt disponible'
+  //
+  // S2-05: it said « Inscription bientôt disponible », shown beside the button
+  // to logged-out visitors. Registration has been open since XPA-6A and sales
+  // since launch, so a guest is never told that again: a guest's way in is to
+  // create an account, whatever the checkout audience. The note now names the
+  // one thing that can still be pending, for a signed-in learner whom the
+  // checkout does not admit yet: buying online.
+  const PURCHASE_UNAVAILABLE_NOTE = 'Achat en ligne bientôt disponible'
 
   /** The CTA label for a visitor without access. Never promises what the gate refuses. */
   const accessRequestLabel = !user
@@ -358,6 +374,12 @@ export default async function CourseDetailPage({ params }: Props) {
     : paidPurchaseAvailable
       ? (ctaAccess.reason === 'access_ended' ? 'Renouveler mon accès (6 mois)' : COURSE_COPY.enrollment_cta)
       : PURCHASE_UNAVAILABLE_NOTE
+
+  // CON-08: « Certificat inclus » only where the course leads to a certificate.
+  const certificateNote = features.certificate ? ['Certificat inclus'] : []
+  const freeCaption = ['Formation gratuite', ...certificateNote, 'Compte requis'].join(' · ')
+  const paidCaption = [formatPrice(price, currency), 'Accès 6 mois', ...certificateNote].join(' · ')
+  const included = includedItems({ modules: modules.length, lessons: totalLessons, features, isFree })
 
   /**
    * CAT-02 — may we offer the progress-aware CTA ("Continuer la formation",
@@ -484,10 +506,12 @@ export default async function CourseDetailPage({ params }: Props) {
                   <Users className="w-4 h-4 text-primary/70 shrink-0" />
                   {totalLessons} leçons
                 </span>
-                <span className="flex items-center gap-1.5">
-                  <Award className="w-4 h-4 text-primary/70 shrink-0" />
-                  Certificat inclus
-                </span>
+                {features.certificate && (
+                  <span className="flex items-center gap-1.5">
+                    <Award className="w-4 h-4 text-primary/70 shrink-0" />
+                    Certificat inclus
+                  </span>
+                )}
               </div>
 
               {/* CTAs */}
@@ -554,12 +578,12 @@ export default async function CourseDetailPage({ params }: Props) {
                   {isFree ? (
                     <>
                       <CheckCircle className="w-3.5 h-3.5 text-success shrink-0" />
-                      Formation gratuite · Certificat inclus · Compte requis
+                      {freeCaption}
                     </>
                   ) : (
                     <>
                       <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      {formatPrice(price, currency)} · Accès 6 mois · Certificat inclus
+                      {paidCaption}
                     </>
                   )}
                 </p>
@@ -643,14 +667,8 @@ export default async function CourseDetailPage({ params }: Props) {
               <div className="bg-white rounded-2xl border border-black/[0.07] p-4">
                 <p className="text-xs font-bold text-cx-gray uppercase tracking-wide mb-3">Ce qui est inclus</p>
                 <div className="grid grid-cols-2 gap-y-2 gap-x-2">
-                  {[
-                    `${modules.length} modules complets`,
-                    `${totalLessons} leçons`,
-                    'Quiz par module',
-                    'Certificat de réussite',
-                    'Accès mobile & desktop',
-                    isFree ? 'Accès sans limite de durée' : 'Accès 6 mois',
-                  ].map(item => (
+                  {/* CON-08: each line is a fact of this course (lib/catalogue/course-features). */}
+                  {included.map(item => (
                     <div key={item} className="flex items-center gap-1.5">
                       <CheckCircle className="w-3.5 h-3.5 text-success shrink-0" />
                       <span className="text-xs text-cx-gray">{item}</span>
@@ -835,12 +853,14 @@ export default async function CourseDetailPage({ params }: Props) {
                 by what they actually need to know. */}
             <p className="text-sm text-cx-gray mb-5">
               {ctaAccess.allowed
-                ? 'Votre accès est actif · Certificat de réussite inclus'
+                ? ['Votre accès est actif', ...(features.certificate ? ['Certificat de réussite inclus'] : [])].join(' · ')
                 : isFree
-                ? 'Formation gratuite · Certificat inclus · Compte requis'
+                ? freeCaption
                 : paidPurchaseAvailable
                 ? `${formatPrice(price, currency)} · Accès immédiat après paiement`
-                : `${formatPrice(price, currency)} · Accès 6 mois · ${PURCHASE_UNAVAILABLE_NOTE}`}
+                : user
+                ? `${paidCaption} · ${PURCHASE_UNAVAILABLE_NOTE}`
+                : paidCaption}
             </p>
             {mayContinue ? (
               <Link

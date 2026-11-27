@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { Loader2, Lock, RotateCcw } from 'lucide-react'
 import { startPaytechCheckout, startPaytechPackCheckout } from '@/app/actions/paytech-checkout'
 import type { CheckoutConsent } from '@/lib/legal/checkout-consent'
-import { customerPaymentMethodsPhrase } from '@/lib/payments/customer-methods'
+import { customerPaymentMethodsPhrase } from '@/lib/commerce/payment-methods'
 
 /**
  * The only payment control a learner sees — XP-PAYTECH-04.

@@ -13,7 +13,7 @@ import { join } from 'node:path'
 import { render, screen, cleanup } from '@testing-library/react'
 import { CGU, CGV, PRIVACY, LEGAL_NOTICE, legalTextPlain, type LegalText } from '@/lib/legal/documents'
 import { PRIVACY_VERSION, SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
-import { CUSTOMER_PAYMENT_METHODS, customerPaymentMethodsPhrase } from '@/lib/payments/customer-methods'
+import { CUSTOMER_PAYMENT_METHODS, customerPaymentMethodsPhrase } from '@/lib/commerce/payment-methods'
 
 vi.mock('@/app/actions/paytech-checkout', () => ({
   startPaytechCheckout: vi.fn(),

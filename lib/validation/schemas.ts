@@ -79,6 +79,12 @@ const NameSchema = z
   .min(2, 'Au moins 2 caractères')
   .max(80, 'Au maximum 80 caractères')
 
+/** A hidden field, but its issue still travels back to the form: French too. */
+const LegalVersionSchema = z
+  .string({ required_error: 'Acceptez les conditions pour continuer.' })
+  .min(1, 'Acceptez les conditions pour continuer.')
+  .max(64, 'Version des conditions invalide.')
+
 export const RegistrationSchema = z
   .object({
     firstName:       NameSchema,
@@ -86,9 +92,8 @@ export const RegistrationSchema = z
     email:           EmailSchema,
     password:        NewPasswordSchema,
     confirmPassword: z.string({ required_error: 'Confirmez votre mot de passe' }),
-    // Hidden fields, but their issues still travel back to the form: French too.
-    acceptedTermsVersion:   z.string().min(1, 'Acceptez les conditions pour continuer.').max(64, 'Version des conditions invalide.'),
-    acceptedPrivacyVersion: z.string().min(1, 'Acceptez les conditions pour continuer.').max(64, 'Version des conditions invalide.'),
+    acceptedTermsVersion:   LegalVersionSchema,
+    acceptedPrivacyVersion: LegalVersionSchema,
     captchaToken:    z.string().max(4096).optional(),
   })
   .refine(v => v.password === v.confirmPassword, {
