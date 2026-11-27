@@ -12,7 +12,7 @@
  * Same harness as `cat-02-price-rendering.behaviour.test.ts`: the Server
  * Component is invoked with Supabase mocked and its rendered strings are read.
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
 import {
   includedItems, offersCertificate, NO_CLAIMED_FEATURES, type CourseFeatures,
 } from '@/lib/catalogue/course-features'
@@ -146,26 +146,25 @@ describe('CON-08 · « Ce qui est inclus » follows each course', () => {
 })
 
 describe('CON-08 · the lookup claims nothing when it cannot verify', () => {
-  beforeEach(() => { vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'test-only-not-a-key') })
-  afterEach(() => { vi.unstubAllEnvs() })
-
-  it('without a service-role key, nothing is looked up and nothing is claimed', async () => {
-    vi.unstubAllEnvs()
-    vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', '')
-    vi.resetModules()
-    vi.doMock('@/lib/supabase/admin', () => ({ createAdminClient: () => { throw new Error('must not be called') } }))
-    const real = await vi.importActual<typeof import('@/lib/catalogue/course-features')>('@/lib/catalogue/course-features')
-    expect(await real.getCourseFeatures('c1')).toEqual(NO_CLAIMED_FEATURES)
-    vi.doUnmock('@/lib/supabase/admin')
-  })
-
-  it('a failing service-role client yields no claimed feature', async () => {
+  it('without a service-role client (no key), nothing is claimed', async () => {
     vi.resetModules()
     vi.doMock('@/lib/supabase/admin', () => ({ createAdminClient: () => { throw new Error('no key') } }))
     const real = await vi.importActual<typeof import('@/lib/catalogue/course-features')>('@/lib/catalogue/course-features')
     expect(await real.getCourseFeatures('c1')).toEqual(NO_CLAIMED_FEATURES)
     vi.doUnmock('@/lib/supabase/admin')
   })
+
+  it('a failing lookup yields no claimed feature', async () => {
+    vi.resetModules()
+    const failing: Record<string, unknown> = {}
+    failing.select = () => failing
+    failing.eq = () => failing
+    failing.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'boom' } }).then(res)
+    vi.doMock('@/lib/supabase/admin', () => ({ createAdminClient: () => ({ from: () => failing }) }))
+    const real = await vi.importActual<typeof import('@/lib/catalogue/course-features')>('@/lib/catalogue/course-features')
+    expect(await real.getCourseFeatures('c1')).toEqual(NO_CLAIMED_FEATURES)
+    vi.doUnmock('@/lib/supabase/admin')
+  }, 20_000)
 
   it('reads existence only: head counts on quizzes, never a question', async () => {
     vi.resetModules()

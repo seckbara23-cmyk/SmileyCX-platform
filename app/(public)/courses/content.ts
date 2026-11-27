@@ -3,6 +3,7 @@ import {
   Users, MonitorSmartphone, Award, ClipboardList,
   type LucideIcon,
 } from 'lucide-react'
+import { UPCOMING_COURSES, type UpcomingCourse } from '@/lib/catalogue/upcoming-courses'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -167,30 +168,9 @@ export function parcoursAvailability(
 
 // ── Courses to come (ACC-06) ──────────────────────────────────────────────────
 
-/**
- * The intermediate courses not produced yet, announced as « À venir » — ACC-06.
- *
- * The client asked for them to be visible in the intermediate pathway, without
- * a purchase button, a link or a price; this narrows decision Q-E (only
- * published courses) for these two at her request. They exist only as codes
- * in the administrators' registry (`course_codes`, closed to visitors): no
- * course row, no lesson, nothing to sell. So they are named here, by code and
- * registry title, rather than by opening the registry to the public. A card
- * built from them has no slug and no price, so it can lead nowhere; the
- * checkout only ever accepts a published course row. The day a course with
- * one of these codes is published, its placeholder disappears on its own
- * (`withUpcomingCourses`).
- */
-export interface UpcomingCourse {
-  code: string
-  title: string
-  parcours: ParcoursId
-}
-
-export const UPCOMING_COURSES: readonly UpcomingCourse[] = [
-  { code: 'C2-F3', title: 'Piloter la Voix du Client (VoC)', parcours: 'intermediaire' },
-  { code: 'C2-F6', title: 'Expérience digitale & omnicanale', parcours: 'intermediaire' },
-]
+// The list lives in lib/catalogue/upcoming-courses (why, and why not here, is
+// explained there); this file only turns it into cards.
+export { UPCOMING_COURSES, type UpcomingCourse }
 
 /** A card for a course to come: not available, no slug, no price, no image. */
 export function upcomingCourseItem(u: UpcomingCourse): CourseItem {

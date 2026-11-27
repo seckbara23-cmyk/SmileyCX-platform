@@ -44,12 +44,16 @@ export function offersCertificate(f: { finalExam: boolean }): boolean {
 }
 
 export async function getCourseFeatures(courseId: string): Promise<CourseFeatures> {
-  // No service-role key (a build or a test without secrets): nothing can be
-  // verified, so nothing is claimed. A configuration fact, not a failure.
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return NO_CLAIMED_FEATURES
+  // No service-role client (a build or a test without secrets): nothing can be
+  // verified, so nothing is claimed. A configuration fact, not a failure, so
+  // it is not logged; the key itself is read by lib/supabase/admin alone.
+  let admin: ReturnType<typeof createAdminClient>
   try {
-    const admin = createAdminClient()
-
+    admin = createAdminClient()
+  } catch {
+    return NO_CLAIMED_FEATURES
+  }
+  try {
     const { data: modules, error: modErr } = await admin
       .from('modules')
       .select('id')
