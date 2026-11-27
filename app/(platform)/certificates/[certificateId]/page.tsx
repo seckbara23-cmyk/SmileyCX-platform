@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { PILOT_MODE } from '@/lib/pilot'
 import CertificateView from './CertificateView'
+import { certificateSignatureSrc } from '@/lib/certificates/assets'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Certificat de réussite — XP Client Academy' }
@@ -18,7 +19,7 @@ export default async function CertificateByIdPage({ params }: Props) {
   const [{ data: cert }, { data: profile }] = await Promise.all([
     supabase
       .from('certificates')
-      .select('id, user_id, certificate_number, issued_at, pdf_url, courses(title, slug)')
+      .select('id, user_id, certificate_number, issued_at, courses(title, slug)')
       .eq('id', certificateId)
       .single(),
     supabase
@@ -46,7 +47,7 @@ export default async function CertificateByIdPage({ params }: Props) {
           learnerName={learnerName}
           courseTitle={courseTitle}
           courseSlug={courseSlug}
-          initialPdfUrl={(cert as Record<string, unknown>).pdf_url as string | null ?? null}
+          signatureSrc={certificateSignatureSrc()}
         />
       </div>
     </div>

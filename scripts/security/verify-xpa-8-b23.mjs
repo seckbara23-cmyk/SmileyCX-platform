@@ -286,7 +286,9 @@ try {
   rec('the attempt budget is enforced server-side', 'FINAL_EXAM_MAX_ATTEMPTS', /FINAL_EXAM_MAX_ATTEMPTS/.test(grader))
   rec('a final exam is a COURSE-scoped quiz', "kind === 'final_exam'", /course_id \? 'final_exam'/.test(assess))
   rec('certificate delegates to the eligibility resolver', 'resolveCertificateEligibility', /resolveCertificateEligibility/.test(cert))
-  rec('requires_final_exam true + no exam FAILS CLOSED', 'final_exam_missing', /final_exam_missing/.test(assess))
+  // CX-RAPID-09: requires_final_exam is no longer the authority; a course without a final exam issues none.
+  rec('a course without a final exam issues no certificate', 'no_certificate_offer',
+    /no_certificate_offer/.test(stripJs(src('lib/certificates/eligibility.ts'))))
   rec('no assessment module consults the operating mode', 'no PILOT_MODE/PLATFORM_MODE',
     !/PILOT_MODE|PLATFORM_MODE/.test(grader) && !/PILOT_MODE|PLATFORM_MODE/.test(assess))
   rec('the certificate gate is not mode-gated', 'no if (!PILOT_MODE)', !/if \(!PILOT_MODE\)/.test(cert))

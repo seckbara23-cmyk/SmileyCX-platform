@@ -248,9 +248,9 @@ describe('UAT-EXERCISE-CATEGORY-FK-01 — the database contract is untouched', (
     // this suite exists to protect.
     const LATER = ['058_payment_provider_foundation.sql', '059_payment_column_select_security.sql',
                    '060_payment_completion_contract.sql', '061_audit_log_privilege_hardening.sql',
-                   '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql','067_commercial_price_audit.sql']
+                   '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql','067_commercial_price_audit.sql', '069_certificate_eligibility.sql']
     expect(files.filter(f => parseInt(f, 10) > 57)).toEqual(LATER)
-    expect(Math.max(...nums)).toBe(67)  // XP-PAYTECH-P7 authored 067 (price audit); 066 is the voice slice, authored on its own branch
+    expect(Math.max(...nums)).toBe(69)  // CX-RAPID-09 authored 069 (certificate eligibility); 066 and 068 are authored on other branches
     for (const later of LATER) {
       const s = readFileSync(join(DIR, later), 'utf8').replace(/--[^\n]*/g, '')
       for (const t of ['exercises', 'exercise_categories', 'exercise_items',

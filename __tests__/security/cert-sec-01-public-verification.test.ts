@@ -79,7 +79,9 @@ const state: { rows: Record<string, unknown>[]; selected: string[] } = { rows: [
  */
 function project(r: Record<string, unknown>, columns: string) {
   const out: Record<string, unknown> = {}
-  const top = columns.split(',').map(s => s.trim())
+  // Split on TOP-LEVEL commas only, as PostgREST does, so a multi-column
+  // embed such as profiles(first_name, last_name, full_name) stays whole.
+  const top = columns.split(/,(?![^(]*\))/).map(s => s.trim())
   for (const spec of top) {
     const nested = /^([a-z_]+)\(([^)]*)\)$/.exec(spec)
     if (nested) {
@@ -243,7 +245,9 @@ describe('CERT-SEC-01 · the rendered public page', () => {
     state.rows = [row()]
     const out = await render()
     expect(out).toContain('Certificat valide')
-    expect(out).toContain('Awa Diallo')
+    // CX-RAPID-09 (CER-04): first name and last-name initial, never the full name.
+    expect(out).toContain('Awa D.')
+    expect(out).not.toContain('Diallo')
     expect(out).toContain(COURSE)
     expect(out).toContain(NUMBER)
     expect(out).toMatch(/2026/)
@@ -261,7 +265,7 @@ describe('CERT-SEC-01 · the rendered public page', () => {
   it('a revoked certificate leaks neither the holder, the course, nor the reason', async () => {
     state.rows = [row({ status: 'revoked', revoked_at: '2026-10-01T00:00:00Z', revoked_reason: REASON })]
     const out = await render()
-    expect(out).not.toContain('Awa Diallo')
+    expect(out).not.toContain('Awa D')
     expect(out).not.toContain(COURSE)
     expect(out).not.toContain(NUMBER)
     expect(out, 'an administrative note reached a public page').not.toContain(REASON)
@@ -285,7 +289,7 @@ describe('CERT-SEC-01 · the rendered public page', () => {
       const out = await render()
       expect(out).not.toContain('Certificat valide')
       expect(out).toContain('non valide')
-      expect(out).not.toContain('Awa Diallo')
+      expect(out).not.toContain('Awa D')
     })
   }
 
@@ -294,7 +298,7 @@ describe('CERT-SEC-01 · the rendered public page', () => {
     const out = await render('00000000-0000-4000-8000-000000000000')
     expect(out).toContain('Certificat introuvable')
     expect(out).not.toContain('Certificat valide')
-    expect(out).not.toContain('Awa Diallo')
+    expect(out).not.toContain('Awa D')
     expect(out).not.toContain(COURSE)
   })
 

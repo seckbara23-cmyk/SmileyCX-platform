@@ -1,4 +1,6 @@
 import { notFound } from 'next/navigation'
+import { evaluateCertificateEligibility, type CertificateVerdict } from '@/lib/certificates/eligibility'
+import IssueCertificateButton from '@/components/certificates/IssueCertificateButton'
 import Link from 'next/link'
 import Image from 'next/image'
 import { CheckCircle, Clock, BookOpen, Users, Award, Play, Lock, ChevronDown, ClipboardList, Star } from 'lucide-react'
@@ -212,7 +214,11 @@ export default async function CourseDetailPage({ params }: Props) {
     completedLessons: number; totalLessons: number
     completedSteps: number;  totalSteps: number
     percentage: number; continueUrl: string
-    nextStep: 'lesson' | 'quiz' | 'final-exam' | 'certificate'
+    nextStep: 'lesson' | 'quiz' | 'final-exam' | 'certificate' | 'done'
+    /** CX-RAPID-09: the shared certificate rule's verdict for this learner. */
+    certificate: CertificateVerdict
+    /** The learner's valid certificate for this course, when one exists. */
+    certificateId: string | null
   }
   let enrolledProgress: CourseProgress | null = null
 
@@ -227,26 +233,52 @@ export default async function CourseDetailPage({ params }: Props) {
     // template produced "/learn/<slug>/undefined/undefined".
     const lessonHrefFallback = learnEntryHref(slug, modules)
 
-    const [{ data: lessonProgress }, { data: modQuizRaw }, { data: finalExamQ }] = await Promise.all([
+    const [{ data: lessonProgress }, { data: modQuizRaw }, { data: finalExamQ }, { data: ownCert }] = await Promise.all([
       supabase.from('lesson_progress').select('lesson_id')
         .eq('user_id', user.id).eq('is_completed', true)
         .in('lesson_id', allLessonIds.length > 0 ? allLessonIds : ['__none__']),
       moduleIds.length > 0
         ? supabase.from('quizzes').select('id, module_id').in('module_id', moduleIds)
         : Promise.resolve({ data: [] as { id: string; module_id: string }[] }),
-      supabase.from('quizzes').select('id').eq('course_id', dbCourse.id).is('module_id', null).limit(1).maybeSingle(),
+      // Ordered like the exam page and the certificate rule, so all three name the same exam.
+      supabase.from('quizzes').select('id, passing_score').eq('course_id', dbCourse.id).is('module_id', null)
+        .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1).maybeSingle(),
+      supabase.from('certificates').select('id').eq('user_id', user.id).eq('course_id', dbCourse.id)
+        .eq('status', 'valid').limit(1).maybeSingle(),
     ])
 
     const completedSet = new Set((lessonProgress ?? []).map(r => r.lesson_id as string))
     const modQuizzes   = ((modQuizRaw ?? []) as { id: string; module_id: string }[])
-    const allQuizIds   = [...modQuizzes.map(q => q.id), ...(finalExamQ ? [finalExamQ.id] : [])]
+    const exam         = (finalExamQ as { id?: string; passing_score?: number | null } | null)?.id
+      ? finalExamQ as { id: string; passing_score: number | null }
+      : null
+    const certificateId = (ownCert as { id?: string } | null)?.id ?? null
+    const allQuizIds   = [...modQuizzes.map(q => q.id), ...(exam ? [exam.id] : [])]
     let passedIds      = new Set<string>()
+    let examAttempts: { score: number | null; max_score: number | null }[] = []
 
     if (allQuizIds.length > 0) {
-      const { data: passed } = await supabase.from('quiz_attempts').select('quiz_id')
-        .eq('user_id', user.id).eq('passed', true).in('quiz_id', allQuizIds)
-      passedIds = new Set((passed ?? []).map((a: { quiz_id: string }) => a.quiz_id))
+      const { data: attemptRows } = await supabase.from('quiz_attempts').select('quiz_id, score, max_score, passed')
+        .eq('user_id', user.id).in('quiz_id', allQuizIds)
+      const rows = (attemptRows ?? []) as { quiz_id: string; score: number | null; max_score: number | null; passed: boolean | null }[]
+      // Module quizzes keep their stored verdict; the final exam is re-judged below.
+      passedIds    = new Set(rows.filter(a => a.passed === true && a.quiz_id !== exam?.id).map(a => a.quiz_id))
+      examAttempts = rows.filter(a => a.quiz_id === exam?.id)
     }
+
+    // ── CX-RAPID-09 (CER-06): the certificate step comes from the shared rule ──
+    // The final exam counts as passed only at max(80, passing_score) on the
+    // stored score, never on the stored flag, and module quizzes never stand
+    // between the learner and the exam: they are practice. Access is the
+    // gate's question; this progress only drives the CTA when it allowed entry.
+    const certificate = evaluateCertificateEligibility({
+      hasAccess:        true,
+      totalLessons:     allLessonIds.length,
+      completedLessons: allLessonIds.filter(id => completedSet.has(id)).length,
+      finalExam:        exam ? { id: exam.id, passingScore: exam.passing_score ?? null } : null,
+      attempts:         examAttempts.map(a => ({ score: a.score, maxScore: a.max_score })),
+    })
+    if (exam && certificate.examPassed) passedIds.add(exam.id)
 
     const completedLessons = completedSet.size
     const totalSteps    = allLessonIds.length + allQuizIds.length
@@ -258,19 +290,21 @@ export default async function CourseDetailPage({ params }: Props) {
 
     if (allLessonIds.every(id => completedSet.has(id))) {
       const pendingModQuiz = modQuizzes.find(q => !passedIds.has(q.id))
-      if (pendingModQuiz) {
-        continueUrl = `/learn/${slug}/${pendingModQuiz.module_id}/quiz`; nextStep = 'quiz'
-      } else if (finalExamQ && !passedIds.has(finalExamQ.id)) {
+      if (certificate.offersCertificate && !certificate.examPassed) {
         continueUrl = `/learn/${slug}/final-exam`; nextStep = 'final-exam'
+      } else if (certificate.offersCertificate) {
+        continueUrl = certificateId ? `/certificates/${certificateId}` : `/certificate/${slug}`; nextStep = 'certificate'
+      } else if (pendingModQuiz) {
+        continueUrl = `/learn/${slug}/${pendingModQuiz.module_id}/quiz`; nextStep = 'quiz'
       } else {
-        continueUrl = `/certificate/${slug}`; nextStep = 'certificate'
+        nextStep = 'done'
       }
     } else {
       const first = allLessonPairs.find(x => !completedSet.has(x.lessonId))
       if (first) continueUrl = `/learn/${slug}/${first.moduleId}/${first.lessonId}`
     }
 
-    enrolledProgress = { completedLessons, totalLessons: allLessonIds.length, completedSteps, totalSteps, percentage, continueUrl, nextStep }
+    enrolledProgress = { completedLessons, totalLessons: allLessonIds.length, completedSteps, totalSteps, percentage, continueUrl, nextStep, certificate, certificateId }
   }
 
   const totalLessons   = modules.reduce((n: number, m: typeof COURSE_MODULES[number]) => n + m.lessons.length, 0)
@@ -491,7 +525,15 @@ export default async function CourseDetailPage({ params }: Props) {
 
               {/* CTAs */}
               <div className="flex flex-col sm:flex-row gap-3 pt-1">
-                {mayContinue ? (
+                {mayContinue && enrolledProgress?.nextStep === 'certificate'
+                    && !enrolledProgress.certificateId && enrolledProgress.certificate.eligible ? (
+                  // CER-01: obtain it here, with an immediate answer.
+                  <IssueCertificateButton
+                    courseId={String(dbCourse.id)}
+                    label="Obtenir le certificat"
+                    className="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-success text-white font-bold rounded-cx hover:opacity-90 transition-opacity text-sm disabled:opacity-60"
+                  />
+                ) : mayContinue ? (
                   <Link
                     href={continueHref}
                     className="inline-flex items-center justify-center gap-2 px-7 py-3.5 bg-success text-white font-bold rounded-cx hover:opacity-90 transition-opacity text-sm"
@@ -502,7 +544,8 @@ export default async function CourseDetailPage({ params }: Props) {
                     : <Play className="w-4 h-4" />}
                     {enrolledProgress?.nextStep === 'quiz'        ? 'Passer le quiz'
                     : enrolledProgress?.nextStep === 'final-exam' ? 'Passer l\'examen final'
-                    : enrolledProgress?.nextStep === 'certificate'? 'Obtenir le certificat'
+                    : enrolledProgress?.nextStep === 'certificate'? (enrolledProgress.certificateId ? 'Voir mon certificat' : 'Obtenir le certificat')
+                    : enrolledProgress?.nextStep === 'done'       ? 'Revoir la formation'
                     : 'Continuer la formation'}
                   </Link>
                 ) : freeStart ? (
@@ -596,14 +639,16 @@ export default async function CourseDetailPage({ params }: Props) {
                     <span className="text-xs text-cx-gray">
                       {enrolledProgress.completedLessons} / {enrolledProgress.totalLessons} leçon{enrolledProgress.totalLessons !== 1 ? 's' : ''}
                     </span>
-                    {enrolledProgress.nextStep !== 'lesson' && (
+                    {enrolledProgress.nextStep !== 'lesson' && enrolledProgress.nextStep !== 'done' && (
                       <span className={`text-xs font-semibold ${
                         enrolledProgress.nextStep === 'quiz'       ? 'text-secondary'
                         : enrolledProgress.nextStep === 'final-exam' ? 'text-amber-600'
                         : 'text-success'
                       }`}>
-                        {enrolledProgress.nextStep === 'quiz'       ? '→ Quiz du module requis'
-                        : enrolledProgress.nextStep === 'final-exam' ? '→ Examen final disponible'
+                        {enrolledProgress.nextStep === 'quiz'       ? '→ Quiz du module (facultatif)'
+                        : enrolledProgress.nextStep === 'final-exam'
+                          ? `→ ${enrolledProgress.certificate.messages.find(m => m.startsWith('Examen final')) ?? 'Examen final à réussir'}`
+                        : enrolledProgress.certificateId ? '→ Certificat obtenu'
                         : '→ Prêt pour le certificat'}
                       </span>
                     )}

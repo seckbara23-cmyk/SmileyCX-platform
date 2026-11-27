@@ -137,10 +137,11 @@ describe('QUIZ-1A — offer, not gate (Ruling 1)', () => {
   it('8. requires_final_exam / certificate authority is untouched by this phase', () => {
     const s = src()
     expect(s).not.toContain('requires_final_exam')
-    // The certificate contract lives in assessment.ts and is not edited here.
+    // The certificate contract is not edited here. Since CX-RAPID-09 it lives in
+    // lib/certificates/eligibility.ts and no longer reads requires_final_exam.
     const a = stripJs(read(ASSESS))
     expect(a).toMatch(/FINAL_EXAM_MAX_ATTEMPTS/)
-    expect(a).toMatch(/requires_final_exam/)
+    expect(a).toMatch(/evaluateCertificateEligibility/)
   })
 })
 

@@ -92,6 +92,11 @@ export type AuditEventType =
   // CX-RAPID-09 (ADM-17) — an operator re-sent a stored contact or quote request that
   // the provider had not accepted. It concerns mail only: no access, no payment.
   | 'prospect.request_resent'
+  // CX-RAPID-09 — certificate issuance by the learner's explicit action. A
+  // refusal records the rule's reasons; neither event changes course access.
+  // An administrator's override is audited by migration 069 in the database.
+  | 'certificate.issued'
+  | 'certificate.issuance_refused'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'
