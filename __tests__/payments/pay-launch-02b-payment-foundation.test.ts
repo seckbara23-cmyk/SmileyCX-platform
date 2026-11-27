@@ -109,7 +109,7 @@ describe('PAY-1 — 058 exists, alone, as one transaction that writes nothing', 
     expect(f.filter(x => parseInt(x, 10) > 58))
       .toEqual(['059_payment_column_select_security.sql', '060_payment_completion_contract.sql',
                 '061_audit_log_privilege_hardening.sql', '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql',
-                '065_commercial_offers.sql', '067_commercial_price_audit.sql', '069_certificate_eligibility.sql'])
+                '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql'])
     const m059 = read('supabase/migrations/059_payment_column_select_security.sql')
       .replace(/--[^\n]*/g, '').replace(/'(?:[^']|'')*'/g, "''").replace(/"[^"]*"/g, '""')
     expect(m059, '059 must not alter the table 058 shaped').not.toMatch(/alter\s+table/i)
