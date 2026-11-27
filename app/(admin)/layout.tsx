@@ -5,7 +5,7 @@ import { getOwnerSession } from '@/lib/auth/owner'
 import {
   LayoutDashboard, BookOpen, Users, CreditCard, Award,
   FileQuestion, LogOut, ExternalLink, Layers, TrendingUp, GraduationCap, MessageSquare, Dumbbell, Library, Mic,
-  KeyRound, Building2 } from 'lucide-react'
+  KeyRound, Building2, Inbox } from 'lucide-react'
 
 const ADMIN_NAV = [
   { href: '/admin',                label: 'Tableau de bord', icon: LayoutDashboard },
@@ -29,6 +29,8 @@ const ADMIN_NAV = [
   { href: '/admin/certificates',   label: 'Certificats',     icon: GraduationCap },
   { href: '/admin/feedback',       label: 'Retours pilote',  icon: MessageSquare },
   { href: '/admin/payments',       label: 'Paiements',       icon: CreditCard },
+  // CX-RAPID-09 (ADM-17): contact and quote requests, with « Renvoyer » for a failed send.
+  { href: '/admin/prospects',      label: 'Demandes',        icon: Inbox },
 ]
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

@@ -62,6 +62,12 @@ import {
   prospectRequestText,
   type ProspectEmailData,
 } from './templates/prospect-request'
+import {
+  managerPaymentHtml,
+  managerPaymentSubject,
+  managerPaymentText,
+  type ManagerPaymentEmailData,
+} from './templates/manager-payment'
 
 const log = createLogger('email')
 
@@ -225,6 +231,24 @@ export async function sendProspectRequestEmail(params: {
     html:    prospectRequestHtml(params.data),
     text:    prospectRequestText(params.data),
     tags:    [{ name: 'category', value: params.data.request.kind === 'quote' ? 'prospect_quote' : 'prospect_contact' }],
+  })
+}
+
+/**
+ * CX-RAPID-09 (ADM-17) — to the academy's mailbox: a new order, or a failed payment.
+ * From EMAIL_FROM only, like the contact form: no fallback sender. No buyer data.
+ */
+export async function sendManagerPaymentNotification(
+  to: string,
+  data: ManagerPaymentEmailData,
+): Promise<SendReceipt> {
+  return sendWithReceipt({
+    from:    process.env.EMAIL_FROM,
+    to,
+    subject: managerPaymentSubject(data),
+    html:    managerPaymentHtml(data),
+    text:    managerPaymentText(data),
+    tags:    [{ name: 'category', value: data.kind }],
   })
 }
 

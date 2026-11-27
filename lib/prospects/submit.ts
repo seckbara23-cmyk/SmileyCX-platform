@@ -5,6 +5,7 @@ import { rateLimitDb } from '@/lib/rate-limit'
 import { withinInputBounds } from '@/lib/validation/input-bounds'
 import { sendProspectRequestEmail, type SendReceipt } from '@/lib/email'
 import { CONTACT_EMAIL, CONTACT_PHONE } from '@/lib/brand'
+import { finishProspectRequest, openProspectRequest, waitForProspectOutcome } from '@/lib/prospects/store'
 import {
   HONEYPOT_FIELD,
   MIN_FILL_MS,
@@ -35,7 +36,10 @@ const log = createLogger('prospects')
  *   3. a size bound before Zod (zod 3 does not stop early), then Zod;
  *   4. the shared rate limiter, per address and per network address;
  *   5. one send per identical request within a short window, so a double click
- *      or a re-submission cannot send twice.
+ *      or a re-submission cannot send twice — in this process's memory, and across
+ *      instances through the stored request (migration 068);
+ *   6. store, send, record the outcome (lib/prospects/store.ts); without 068 the
+ *      request is still sent.
  *
  * The log line carries the kind, the outcome and a code. Never the visitor's
  * name, address, phone, company or message.
@@ -62,6 +66,8 @@ export const PROSPECT_IP_LIMIT = { limit: 10, windowMs: 60 * 60 * 1000 }
 export const PROSPECT_EMAIL_LIMIT = { limit: 5, windowMs: 60 * 60 * 1000 }
 /** More than every field at its maximum, so only an oversized post is refused here. */
 const INPUT_BOUNDS = { maxNodes: 20, maxDepth: 1, maxChars: 16_000 }
+/** How long a second identical submission waits for the first one's answer. */
+const DUPLICATE_WAIT_MS = 8_000
 
 const elsewhere = `écrivez-nous directement à ${CONTACT_EMAIL} ou sur WhatsApp au ${CONTACT_PHONE}`
 
@@ -75,6 +81,9 @@ export const TOO_FAST_MESSAGE =
 export const RATE_LIMITED_MESSAGE =
   `Trop de demandes ont été envoyées en peu de temps. Réessayez dans une heure, ou ${elsewhere}.`
 export const INVALID_MESSAGE = 'Veuillez corriger les champs indiqués.'
+/** An identical request is still being sent by another click; neither success nor failure is known yet. */
+export const IN_PROGRESS_MESSAGE =
+  `Une demande identique est en cours d’envoi. Si vous n’avez pas de réponse sous 48 heures ouvrées, ${elsewhere}.`
 
 // ── duplicate protection, within this process ──────────────────────────────
 
@@ -165,17 +174,41 @@ export async function submitProspectRequest(
   }
 
   const entry: Recent = { at: now, pending: null, accepted: false }
-  entry.pending = sendProspectRequestEmail({
-    from:    ctx.sender,
-    to:      ctx.recipient,
-    replyTo: request.email,
-    data:    { request, reference: null, receivedAt: receivedAt(now) },
-  }).catch((): SendReceipt => ({ accepted: false, code: 'send_threw' }))
+  entry.pending = deliver(request, key, ctx, now).catch((): SendReceipt => ({ accepted: false, code: 'send_threw' }))
   recent.set(key, entry)
   const receipt = await entry.pending
   entry.pending = null
   entry.accepted = receipt.accepted
-  return finish(request.kind, receipt, false)
+  return finish(request.kind, receipt, receipt.accepted ? false : receipt.code === 'in_progress')
+}
+
+/**
+ * Store first, then send, then record the outcome (migration 068). The store also
+ * catches duplicates across server instances: an identical request already sent is
+ * answered « sent » without a second e-mail; one being sent elsewhere is waited for.
+ * Without 068 the request is sent unstored, and the e-mail says so.
+ */
+async function deliver(request: ProspectRequest, key: string, ctx: ProspectSubmitContext, now: number): Promise<SendReceipt> {
+  const stored = await openProspectRequest(request, key, Math.round(DUPLICATE_WINDOW_MS / 1000))
+  if (stored.kind === 'stored' && !stored.claimed) {
+    const status = stored.status === 'pending'
+      ? await waitForProspectOutcome(stored.id, DUPLICATE_WAIT_MS)
+      : stored.status
+    log.info({ kind: request.kind, requestId: stored.id, deduplicated: true, status }, 'identical prospect request already opened')
+    if (status === 'sent') return { accepted: true, messageId: 'already_sent' }
+    return { accepted: false, code: status === 'failed' ? 'duplicate_failed' : 'in_progress' }
+  }
+
+  const reference = stored.kind === 'stored' ? stored.id : null
+  const receipt = await sendProspectRequestEmail({
+    from:    ctx.sender,
+    to:      ctx.recipient,
+    replyTo: request.email,
+    data:    { request, reference, receivedAt: receivedAt(now) },
+  })
+  if (reference) await finishProspectRequest(reference, receipt)
+  log.info({ kind: request.kind, requestId: reference, stored: reference !== null }, 'prospect request attempt recorded')
+  return receipt
 }
 
 function finish(kind: ProspectKind, receipt: SendReceipt, deduplicated: boolean): ProspectSubmitResult {
@@ -184,5 +217,5 @@ function finish(kind: ProspectKind, receipt: SendReceipt, deduplicated: boolean)
     return { ok: true }
   }
   log.error({ kind, outcome: 'not_sent', code: receipt.code, deduplicated }, 'prospect request NOT sent')
-  return { ok: false, error: notSentMessage(kind) }
+  return { ok: false, error: receipt.code === 'in_progress' ? IN_PROGRESS_MESSAGE : notSentMessage(kind) }
 }
