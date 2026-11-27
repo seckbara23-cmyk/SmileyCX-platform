@@ -214,7 +214,11 @@ describe('XP-PAYTECH-P2 · every entry point asks the same per-user policy', () 
     const callers = [...sourceFiles('app'), ...sourceFiles('lib')]
       .filter(f => f !== 'lib/payments/paytech-client.ts')
       .filter(f => /\brequestPayment\(/.test(stripComments(read(f))))
-    expect(callers).toEqual(['app/actions/paytech-checkout.ts'])
+    // CX-RAPID-09 (B2B): the enterprise payment link is the second chargeable
+    // request. Its amount is the order total computed on the server from the
+    // order lines, and it is reachable only through platform-admin actions.
+    expect(callers).toEqual(['app/actions/paytech-checkout.ts', 'lib/enterprise/payments.ts'])
+    expect(read('app/actions/enterprise.ts')).toMatch(/createEnterprisePaymentLink[\s\S]{0,200}requirePlatformAdmin\(\)/)
   })
 })
 
