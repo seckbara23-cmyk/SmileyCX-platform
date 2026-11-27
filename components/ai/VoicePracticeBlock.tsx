@@ -18,6 +18,7 @@ import VoiceFeedbackPanel from './VoiceFeedbackPanel'
 import VoiceDataControls from './VoiceDataControls'
 import { getVoiceConsentStatus } from '@/app/actions/voice-consent'
 import { AI_COACH_ENABLED } from '@/lib/ai/flags'
+import { ATTEMPT_RULE_FR, VOICE_ATTEMPTS_EXHAUSTED_FR, VOICE_MAX_CONVERSATION_SECONDS, formatVoiceDurationFr } from '@/lib/voice/limits'
 
 const ANON_ID_KEY = 'ai_practice_anon_id'
 
@@ -44,9 +45,11 @@ type Phase = 'intro' | 'consent' | 'voice' | 'feedback' | 'coached' | 'assessmen
  */
 function AttemptNotice({ attempts }: { attempts: NonNullable<VoiceScenario['attempts']> }) {
   if (attempts.state === 'available') {
+    // CX-RAPID-09 (VOC-04): the client's wording, and the cap on each attempt.
     return (
       <p id="voice-attempts" className="text-xs text-white/55">
-        Essais vocaux restants pour cette leçon : {attempts.remaining} sur {attempts.limit}.
+        Essais restants : {attempts.remaining} sur {attempts.limit}. Chaque essai dure au plus{' '}
+        {formatVoiceDurationFr(VOICE_MAX_CONVERSATION_SECONDS)}.
       </p>
     )
   }
@@ -72,8 +75,24 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
   const [isPending, startTransition] = useTransition()
   const [anonId,    setAnonId]    = useState<string | undefined>(undefined)
   const [consent,   setConsent]   = useState<{ version: string; textFr: string } | null>(null)
-  const attempts     = scenario.voiceAvailable ? scenario.attempts : null
+  // CX-RAPID-09 (VOC-04): the page reads the counter once; each attempt then
+  // updates it from the server's own answer, so it goes down without a reload.
+  const [attemptsView, setAttemptsView] = useState<VoiceScenario['attempts']>(scenario.attempts)
+  const attempts     = scenario.voiceAvailable ? attemptsView : null
   const voiceBlocked = !!attempts && attempts.state !== 'available'
+
+  function handleAttemptsUsed(remaining: number) {
+    setAttemptsView(prev => {
+      const limit = prev?.limit ?? scenario.persona?.attemptsPerLesson ?? 5
+      return remaining > 0
+        ? { state: 'available', remaining, limit }
+        : { state: 'attempts_exhausted', remaining: 0, limit, messageFr: VOICE_ATTEMPTS_EXHAUSTED_FR }
+    })
+  }
+
+  function handleAttemptsRefused(reason: 'attempts_exhausted' | 'no_access_period', messageFr: string) {
+    setAttemptsView(prev => ({ state: reason, remaining: 0, limit: prev?.limit ?? scenario.persona?.attemptsPerLesson ?? 5, messageFr }))
+  }
 
   useEffect(() => {
     if (pilotMode) setAnonId(getAnonId())
@@ -227,7 +246,7 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
                 <p className="text-xs text-white/55 leading-relaxed">
                   Vous allez parler avec {scenario.personaName} à voix haute. Autorisez votre
                   microphone, gérez l&apos;échange, puis évaluez-vous. Cliquez sur «&nbsp;Terminer&nbsp;»
-                  quand vous avez fini.
+                  quand vous avez fini. {ATTEMPT_RULE_FR}
                 </p>
               </div>
               {attempts && <AttemptNotice attempts={attempts} />}
@@ -278,6 +297,9 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
           onComplete={handleVoiceComplete}
           onCancel={() => setPhase('intro')}
           onConsentRequired={handleConsentRequired}
+          attemptsLimit={attempts?.limit ?? scenario.persona?.attemptsPerLesson}
+          onAttemptsUsed={handleAttemptsUsed}
+          onAttemptsRefused={handleAttemptsRefused}
         />
       )}
 

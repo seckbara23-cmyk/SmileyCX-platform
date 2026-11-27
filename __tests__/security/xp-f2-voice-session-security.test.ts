@@ -181,6 +181,8 @@ beforeEach(() => {
     ],
     lessons: [{ id: 'L1', module_id: 'M1' }],
     modules: [{ id: 'M1', course_id: 'C2' }],
+    // CX-RAPID-09 (VOC-16): the reviewed personas run in C1-F2 only.
+    courses: [{ id: 'C2', code: 'C1-F2' }, { id: 'C9', code: 'C1-F1' }],
     entitlements: [{ user_id: 'U1', course_id: 'C2', status: 'ACTIVE', starts_at: T(60 * 24), expires_at: null, revoked_at: null, created_at: T(60 * 24) }],
     voice_processing_consents: [{ user_id: 'U1', consent_version: 'voix-1.0', accepted_at: T(60), withdrawn_at: null }],
     ai_sessions: [],
@@ -1331,7 +1333,10 @@ describe('XP-VOICE-FIX-01: what the learner sees before starting, and the refusa
     ]) {
       vi.stubGlobal('fetch', vi.fn(failure))
       const res = await (await actions()).startVoiceSession({ scenarioId: SCENARIO })
-      expect(res.error).toBe('Connexion à la pratique vocale impossible.')
+      // CX-RAPID-09 (VOC-07): was « Connexion à la pratique vocale impossible. »; the
+      // client expects « momentanément indisponible » and to be told no attempt was used.
+      expect(res.error).toBe((await policy()).START_REFUSAL_FR.unavailable)
+      expect(res.error).toMatch(/momentanément indisponible.*Aucun essai n’a été décompté/)
       expect(res.sessionId).toBeUndefined()
       expect(state.db.voice_attempts ?? []).toHaveLength(0)
       expect(state.db.ai_sessions.filter(r => r.mode === 'voice')).toHaveLength(0)
@@ -1376,12 +1381,77 @@ describe('XP-VOICE-FIX-01: what the learner sees before starting, and the refusa
     expect(JSON.stringify(ibrahima)).not.toContain('Ancienne question')
   })
 
-  it('a scenario outside the five keeps its own questions and never offers a conversation', async () => {
+  // CX-RAPID-09 (VOC-16): this used to show a scenario outside the five, as a
+  // self-assessment, once voice was open to everyone; only a UAT hid it. Voice
+  // practice is now the five reviewed scenarios and nothing else, in every gate.
+  it('a scenario outside the five is never shown, and neither of its sessions starts', async () => {
     state.db.public_voice_scenarios = [view({ id: OTHER, slug: 'not-a-reviewed-persona', self_assessment: [{ id: 'q1', type: 'scale', question: 'Question propre' }] })]
-    const v = await (await actions()).fetchVoiceScenario(LESSON)
-    expect(v?.selfAssessment).toEqual([{ id: 'q1', type: 'scale', question: 'Question propre' }])
-    expect(v?.voiceAvailable).toBe(false)
-    expect(v?.attempts).toBeNull()
+    state.db.ai_scenarios[1].lesson_id = LESSON
+    const a = await actions()
+    expect(await a.fetchVoiceScenario(LESSON)).toBeNull()
+    expect((await a.createAiSession({ scenarioId: OTHER })).error).toBe('Scénario indisponible.')
+    expect((await a.startVoiceSession({ scenarioId: OTHER })).reason).toBe('not_configured')
+    expect(state.db.ai_sessions).toEqual([])
+    expect(providerCalls()).toHaveLength(0)
+  })
+
+  it('VOC-16: a reviewed persona attached to a lesson of another course shows nothing there and starts nothing', async () => {
+    state.db.modules.push({ id: 'M9', course_id: 'C9' })
+    state.db.lessons.find(l => l.id === LESSON)!.module_id = 'M9'
+    const a = await actions()
+    expect(await a.fetchVoiceScenario(LESSON)).toBeNull()
+    expect((await a.startVoiceSession({ scenarioId: SCENARIO })).reason).toBe('not_configured')
+    expect((await a.createAiSession({ scenarioId: SCENARIO })).error).toBe('Scénario indisponible.')
+    expect(providerCalls()).toHaveLength(0)
+    expect(state.db.voice_attempts ?? []).toHaveLength(0)
+    expect(state.db.ai_sessions).toEqual([])
+  })
+
+  it('VOC-16: a course that cannot be read fails closed', async () => {
+    state.failRead.add('courses')
+    const a = await actions()
+    expect(await a.fetchVoiceScenario(LESSON)).toBeNull()
+    expect((await a.startVoiceSession({ scenarioId: SCENARIO })).reason).toBe('not_configured')
+    expect(providerCalls()).toHaveLength(0)
+  })
+
+  it('VOC-05/06: the sixth start is refused with the French reason, for this lesson only; another learner keeps five', async () => {
+    const a = await actions()
+    for (let i = 1; i <= 5; i++) {
+      const r = await a.startVoiceSession({ scenarioId: SCENARIO })
+      expect(r.attemptsRemaining).toBe(5 - i)
+      state.db.ai_sessions.forEach(s => { s.status = 'completed' })
+    }
+    const sixth = await a.startVoiceSession({ scenarioId: SCENARIO })
+    expect(sixth).toMatchObject({ reason: 'attempts_exhausted', error: (await policy()).START_REFUSAL_FR.attempts_exhausted })
+    expect(sixth.error).toMatch(/Le reste de la leçon reste entièrement accessible/)
+    expect(providerCalls()).toHaveLength(5)
+    // Another learner of the same lesson is untouched.
+    state.user = { id: 'U2', email: 'u2@example.test' }
+    state.db.entitlements.push({ user_id: 'U2', course_id: 'C2', status: 'ACTIVE', starts_at: T(60), expires_at: null, revoked_at: null, created_at: T(60) })
+    state.db.voice_processing_consents.push({ user_id: 'U2', consent_version: 'voix-1.0', accepted_at: T(30), withdrawn_at: null })
+    expect((await a.fetchVoiceScenario(LESSON))?.attempts).toEqual({ state: 'available', remaining: 5, limit: 5 })
+  })
+
+  it('VOC-07: a database failure at the atomic start is « momentanément indisponible » and records nothing', async () => {
+    state.failRpc = true
+    const res = await (await actions()).startVoiceSession({ scenarioId: SCENARIO })
+    expect(res.error).toBe((await policy()).START_REFUSAL_FR.unavailable)
+    expect(res.signedUrl).toBeUndefined()
+    expect(state.db.voice_attempts ?? []).toHaveLength(0)
+  })
+
+  it('an interrupted session no longer blocks a new try for long: closed a minute past the cap', async () => {
+    const { ACTIVE_SESSION_TIMEOUT_MS } = await policy()
+    const minutes = ACTIVE_SESSION_TIMEOUT_MS / 60_000
+    state.db.ai_sessions.push({ id: 'S-LEFT', user_id: 'U1', scenario_id: SCENARIO, status: 'active', mode: 'voice', started_at: T(minutes + 0.5) })
+    const r = await (await actions()).startVoiceSession({ scenarioId: SCENARIO })
+    expect(r.error).toBeUndefined()
+    expect(state.db.ai_sessions.find(s => s.id === 'S-LEFT')!.status).toBe('abandoned')
+    state.db.ai_sessions = [{ id: 'S-LIVE', user_id: 'U1', scenario_id: SCENARIO, status: 'active', mode: 'voice', started_at: T(minutes - 1.5) }]
+    const busy = await (await actions()).startVoiceSession({ scenarioId: SCENARIO })
+    expect(busy.reason).toBe('session_in_progress')
+    expect(busy.error).toMatch(/réessayez dans quelques minutes/)
   })
 
   it('the counter cannot be read: the exercise still shows, without a counter; the start decides', async () => {

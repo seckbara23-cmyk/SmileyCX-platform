@@ -40,9 +40,13 @@ import VoicePracticeBlock from '@/components/ai/VoicePracticeBlock'
 import type { VoiceScenario } from '@/app/actions/ai-practice'
 import { personaById, publicPersona } from '@/lib/voice/personas'
 import { personaSelfAssessment } from '@/lib/voice/self-assessment'
+import { VOICE_ATTEMPTS_EXHAUSTED_FR } from '@/lib/voice/limits'
+
+const UNAVAILABLE = 'L’entraînement vocal est momentanément indisponible. Aucun essai n’a été décompté. Réessayez dans quelques minutes.'
 
 const amara = personaById('amara')
-const EXHAUSTED = 'Vous avez utilisé tous les essais prévus pour cette leçon pendant votre période d’accès.'
+// CX-RAPID-09 (VOC-05): the server's and the screen's shared message.
+const EXHAUSTED = VOICE_ATTEMPTS_EXHAUSTED_FR
 const NO_PERIOD = 'L’entraînement vocal est lié à une inscription active à ce cours. Contactez l’équipe XP CLIENT si vous pensez qu’il s’agit d’une erreur.'
 
 const scenario = (over: Partial<VoiceScenario> = {}): VoiceScenario => ({
@@ -74,7 +78,8 @@ describe('before the start', () => {
     expect(screen.getByText('Client confus')).toBeInTheDocument()
     expect(screen.getByText(amara.customer.situationFr)).toBeInTheDocument()
     for (const c of amara.observationCriteria) expect(screen.getByText(c.labelFr, { exact: false })).toBeInTheDocument()
-    expect(screen.getByText('Essais vocaux restants pour cette leçon : 5 sur 5.')).toBeInTheDocument()
+    // CX-RAPID-09 (VOC-04): the client's wording, « Essais restants : n sur 5 ».
+    expect(screen.getByText(/^Essais restants : 5 sur 5./)).toBeInTheDocument()
     expect(startButton()).toBeEnabled()
     expect(startButton()).toHaveAttribute('aria-describedby', 'voice-attempts')
   })
@@ -97,7 +102,7 @@ describe('before the start', () => {
   it('voice not configured here: a French notice and the self-assessment, with the reviewed questions', async () => {
     render(<VoicePracticeBlock scenario={scenario({ voiceAvailable: false, attempts: null })} pilotMode={false} />)
     expect(screen.getByText(/est en cours de configuration/)).toBeInTheDocument()
-    expect(screen.queryByText(/Essais vocaux restants/)).toBeNull()
+    expect(screen.queryByText(/Essais restants/)).toBeNull()
     expect(screen.queryByRole('button', { name: /Commencer la conversation/ })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: /Commencer l'auto-évaluation/ }))
     for (const q of personaSelfAssessment(amara)) expect(await screen.findByText(q.question)).toBeInTheDocument()
@@ -106,7 +111,7 @@ describe('before the start', () => {
 
   it('the counter is unknown: the exercise still shows and can start; the server decides', () => {
     render(<VoicePracticeBlock scenario={scenario({ attempts: null })} pilotMode={false} />)
-    expect(screen.queryByText(/Essais vocaux restants/)).toBeNull()
+    expect(screen.queryByText(/Essais restants/)).toBeNull()
     expect(startButton()).toBeEnabled()
   })
 
@@ -152,9 +157,9 @@ describe('consent, then the microphone, then the server', () => {
 
   it('the provider cannot be reached: a French error, never a raw provider message', async () => {
     vi.stubGlobal('navigator', { ...navigator, mediaDevices: { getUserMedia: vi.fn(async () => ({ getTracks: () => [] })) } })
-    m.startVoiceSession.mockResolvedValue({ error: 'Connexion à la pratique vocale impossible.' })
+    m.startVoiceSession.mockResolvedValue({ error: UNAVAILABLE })
     render(<VoicePracticeBlock scenario={scenario()} pilotMode={false} />)
     fireEvent.click(startButton())
-    expect(await screen.findByText(/Connexion à la pratique vocale impossible\./)).toBeInTheDocument()
+    expect(await screen.findByText(UNAVAILABLE)).toBeInTheDocument()
   })
 })

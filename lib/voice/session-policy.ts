@@ -2,7 +2,7 @@ import 'server-only'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isEntitlementAccessible, type EntitlementLike } from '@/lib/entitlements'
 import { VOICE_CONSENT_VERSION } from './consent-version'
-import { VOICE_ATTEMPTS_PER_LESSON, VOICE_MAX_CONVERSATION_SECONDS } from './limits'
+import { VOICE_ATTEMPTS_EXHAUSTED_FR, VOICE_MAX_CONVERSATION_SECONDS } from './limits'
 
 /**
  * XP-F2-01/02 — what must hold before a learner's voice session may start.
@@ -71,7 +71,7 @@ export const START_REFUSAL_FR: Record<StartRefusal, string> = {
   // CX-RAPID-09: a tab closed mid-call leaves its session open until the time-out above.
   session_in_progress: 'Un entraînement vocal est déjà en cours. Terminez-le, ou réessayez dans quelques minutes s’il a été interrompu.',
   // CX-RAPID-09 (VOC-05): the learner must know the rest of the lesson is still theirs.
-  attempts_exhausted:  `Vous avez utilisé vos ${VOICE_ATTEMPTS_PER_LESSON} essais d’entraînement vocal pour cette leçon pendant votre période d’accès. Le reste de la leçon reste entièrement accessible.`,
+  attempts_exhausted:  VOICE_ATTEMPTS_EXHAUSTED_FR,
   // XP-VOICE-FIX-01: the attempts belong to an access period, and only an active
   // inscription to the course opens one. An administrator reaches the lesson
   // without an inscription, and used to be told « momentanément indisponible ».

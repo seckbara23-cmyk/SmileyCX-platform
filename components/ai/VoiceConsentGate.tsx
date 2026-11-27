@@ -5,6 +5,8 @@ import Link from 'next/link'
 import { ShieldCheck, Loader2 } from 'lucide-react'
 import { acceptVoiceConsent } from '@/app/actions/voice-consent'
 
+export const VOICE_CONSENT_ACK_FR = 'J’ai compris et j’accepte ce traitement de ma voix.'
+
 /**
  * XP-F2-01 — explicit consent to the voice processing, before the first
  * conversation (privacy policy art. 6). The box starts unticked; the server
@@ -40,20 +42,25 @@ export default function VoiceConsentGate({
   return (
     <div className="flex flex-col gap-4 px-4 py-4 rounded-xl bg-white/[0.03] border border-white/10">
       <div className="flex items-center gap-2 text-sm font-bold text-white">
-        <ShieldCheck className="w-4 h-4 text-primary" /> Votre accord avant l’entraînement vocal
+        <ShieldCheck className="w-4 h-4 text-primary" /> Avant votre premier essai : le traitement de votre voix
       </div>
-      <label className="flex items-start gap-3 text-sm text-white/80 leading-relaxed">
+      {/* CX-RAPID-09 (VOC-01): the processing is stated first, as a message, then
+          acknowledged with « J’ai compris ». The box still records an explicit,
+          versioned consent: the server refuses any start without it. */}
+      <p id="voice-consent-text" className="text-sm text-white/80 leading-relaxed">
+        {textFr}{' '}
+        <Link href="/privacy" className="underline text-primary">Politique de confidentialité, article 6</Link>.
+      </p>
+      <label className="flex items-start gap-3 text-sm text-white/90 font-semibold">
         <input
           type="checkbox"
           name="voiceConsent"
           checked={checked}
           onChange={e => setChecked(e.target.checked)}
+          aria-describedby="voice-consent-text"
           className="mt-1"
         />
-        <span>
-          {textFr}{' '}
-          <Link href="/privacy" className="underline text-primary">Politique de confidentialité, article 6</Link>.
-        </span>
+        <span>{VOICE_CONSENT_ACK_FR}</span>
       </label>
       {error && <p className="text-sm text-red-300">{error}</p>}
       <div className="flex gap-3">

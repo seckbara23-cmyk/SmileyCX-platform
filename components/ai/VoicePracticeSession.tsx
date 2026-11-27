@@ -7,6 +7,32 @@ import {
   saveAiTurns,
   completeAiSession,
 } from '@/app/actions/ai-practice'
+import {
+  VOICE_ATTEMPTS_PER_LESSON, VOICE_CLIENT_GRACE_SECONDS, VOICE_MAX_CONVERSATION_SECONDS, formatVoiceDurationFr,
+} from '@/lib/voice/limits'
+
+/**
+ * CX-RAPID-09 (VOC-03): what the learner reads when the microphone cannot be
+ * used. The browser is asked BEFORE the server, so none of these uses an attempt.
+ */
+export const NO_ATTEMPT_USED_FR = 'Aucun essai n’a été décompté.'
+export function microphoneErrorFr(name: string): string {
+  switch (name) {
+    case 'NotFoundError':
+    case 'OverconstrainedError':
+      return `Aucun micro n’a été détecté. Branchez un micro, puis réessayez. ${NO_ATTEMPT_USED_FR}`
+    case 'NotReadableError':
+    case 'AbortError':
+      return `Le micro est déjà utilisé par une autre application. Fermez-la, puis réessayez. ${NO_ATTEMPT_USED_FR}`
+    default:
+      return `Accès au micro refusé. Autorisez le microphone dans votre navigateur, puis réessayez. ${NO_ATTEMPT_USED_FR}`
+  }
+}
+
+/** After the server started the attempt, an interruption still counts it (proposed CGV art. 8). */
+export const ATTEMPT_USED_FR = 'Cet essai a été décompté.'
+
+const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 // ── Voice state machine (French-labelled) ─────────────────────────────────────
 type VoiceState = 'micro' | 'connexion' | 'ecoute' | 'client' | 'termine' | 'erreur'
@@ -58,14 +84,24 @@ interface Props {
   /** XP-F2-01: the server needs the learner's voice consent first. */
   onConsentRequired?: () => void
   onCancel:    () => void
+  /** CX-RAPID-09 (VOC-04): attempts per lesson, for « Essais restants : n sur 5 ». */
+  attemptsLimit?: number
+  /** CX-RAPID-09 (VOC-04): the server started an attempt; `remaining` is after this one. */
+  onAttemptsUsed?: (_remaining: number) => void
+  /** CX-RAPID-09 (VOC-05): the server refused because no attempt can start. */
+  onAttemptsRefused?: (_reason: 'attempts_exhausted' | 'no_access_period', _messageFr: string) => void
 }
 
 export default function VoicePracticeSession({
   scenarioId, personaName, pilotMode, anonId, onComplete, onCancel, onConsentRequired,
+  attemptsLimit = VOICE_ATTEMPTS_PER_LESSON, onAttemptsUsed, onAttemptsRefused,
 }: Props) {
   const [state,      setState]      = useState<VoiceState>('micro')
   const [error,      setError]      = useState('')
   const [lines,      setLines]      = useState<TranscriptLine[]>([])
+  /** CX-RAPID-09: seconds since the call connected, against the per-attempt cap. */
+  const [elapsed,    setElapsed]    = useState<number | null>(null)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
 
   const conversationRef = useRef<Conversation | null>(null)
   /** XP-F2-01: the visible attempt counter (decision D9). */
@@ -123,7 +159,28 @@ export default function VoicePracticeSession({
    * whether or not ElevenLabs acknowledges shutdown. The server is idempotent,
    * so a duplicate reaching it is a no-op rather than a rewrite.
    */
+  /**
+   * CX-RAPID-09: the per-attempt cap, on the screen. The agent ends the call at
+   * the cap; if it was provisioned without one, the screen ends it a few seconds
+   * later as a normal end, so an attempt never runs on unbounded.
+   */
+  function startTimer() {
+    stopTimer()
+    const t0 = Date.now()
+    setElapsed(0)
+    timerRef.current = setInterval(() => {
+      const s = Math.floor((Date.now() - t0) / 1000)
+      if (!unmountedRef.current) setElapsed(s)
+      if (s >= VOICE_MAX_CONVERSATION_SECONDS + VOICE_CLIENT_GRACE_SECONDS) void handleEnd()
+    }, 1000)
+  }
+  function stopTimer() {
+    if (timerRef.current) clearInterval(timerRef.current)
+    timerRef.current = null
+  }
+
   async function finalize(status: 'completed' | 'abandoned', isError: boolean, message?: string) {
+    stopTimer()
     if (finalizedRef.current || finalizingRef.current) return
     finalizingRef.current = true
     const sid = sessionIdRef.current
@@ -174,10 +231,7 @@ export default function VoicePracticeSession({
     } catch (e) {
       const err = e as DOMException
       verror('getUserMedia', { name: err.name, message: err.message })
-      setError(withDetail(
-        'Accès au micro refusé. Autorisez le microphone dans votre navigateur, puis réessayez.',
-        `${err.name}: ${err.message}`
-      ))
+      setError(withDetail(microphoneErrorFr(err.name), `${err.name}: ${err.message}`))
       setState('erreur')
       return
     }
@@ -190,7 +244,14 @@ export default function VoicePracticeSession({
       onConsentRequired()
       return
     }
-    if (typeof res.attemptsRemaining === 'number') setAttemptsRemaining(res.attemptsRemaining)
+    if (typeof res.attemptsRemaining === 'number') {
+      setAttemptsRemaining(res.attemptsRemaining)
+      onAttemptsUsed?.(res.attemptsRemaining)
+    }
+    if ((res.reason === 'attempts_exhausted' || res.reason === 'no_access_period') && res.error) {
+      setAttemptsRemaining(0)
+      onAttemptsRefused?.(res.reason, res.error)
+    }
     if (res.error || !res.sessionId || !res.signedUrl) {
       verror('startVoiceSession (server)', {
         error:  res.error,
@@ -225,7 +286,9 @@ export default function VoicePracticeSession({
         signedUrl: res.signedUrl,
         onConnect:      ({ conversationId }: { conversationId: string }) => {
           vlog('4/4 WebSocket: connected', { conversationId })
-          if (!unmountedRef.current) setState('ecoute')
+          if (unmountedRef.current) return
+          setState('ecoute')
+          startTimer()
         },
         onStatusChange: ({ status }: { status: string }) => {
           vlog('WebSocket status', status)
@@ -239,7 +302,7 @@ export default function VoicePracticeSession({
         },
         onError:        (message: string, context?: unknown) => {
           verror('conversation onError', { message, context })
-          void finalize('abandoned', true, withDetail('Une erreur est survenue pendant la conversation.', message))
+          void finalize('abandoned', true, withDetail(`Une erreur est survenue pendant la conversation. ${ATTEMPT_USED_FR}`, message))
         },
         onDisconnect:   (details: { reason: string; message?: string; context?: Event | CloseEvent }) => {
           const closeEvent = details.context as CloseEvent | undefined
@@ -251,10 +314,12 @@ export default function VoicePracticeSession({
             wasClean:    closeEvent?.wasClean,
           })
           // Normal end (learner pressed Terminer) → completed; otherwise a drop.
+          // CX-RAPID-09: the agent closing the call (its ending, or the duration
+          // cap) is a normal end too, not an interruption.
           if (finalizedRef.current) return
-          if (endingRef.current) void finalize('completed', false)
+          if (endingRef.current || details.reason === 'agent') void finalize('completed', false)
           else void finalize('abandoned', true, withDetail(
-            'La connexion a été interrompue.',
+            `La connexion a été interrompue. ${ATTEMPT_USED_FR}`,
             `${details.reason}${closeEvent?.code ? ` ws-close ${closeEvent.code} ${closeEvent.reason ?? ''}` : ''}${details.message ? ` — ${details.message}` : ''}`
           ))
         },
@@ -264,7 +329,7 @@ export default function VoicePracticeSession({
       const err = e as Error
       verror('SDK startSession threw', { name: err.name, message: err.message, stack: err.stack })
       await finalize('abandoned', true, withDetail(
-        'Connexion à la pratique vocale impossible.',
+        `La connexion au service vocal a échoué. ${ATTEMPT_USED_FR} Réessayez dans quelques minutes.`,
         `SDK: ${err.message}`
       ))
     }
@@ -282,6 +347,7 @@ export default function VoicePracticeSession({
     void start()
     return () => {
       unmountedRef.current = true
+      stopTimer()
       const conv = conversationRef.current
 
       // ── VOICE-A1 F-2 ────────────────────────────────────────────────────
@@ -324,9 +390,13 @@ export default function VoicePracticeSession({
     <div className="flex flex-col gap-4">
       {attemptsRemaining !== null && (
         <p className="text-xs text-white/55">
-          {attemptsRemaining > 0
-            ? `Essais restants pour cette leçon après celui-ci : ${attemptsRemaining}`
-            : 'C’est votre dernier essai pour cette leçon pendant votre période d’accès.'}
+          Essais restants : {attemptsRemaining} sur {attemptsLimit}
+        </p>
+      )}
+      {elapsed !== null && active && (
+        <p className="text-xs text-white/55">
+          Durée : {mmss(Math.min(elapsed, VOICE_MAX_CONVERSATION_SECONDS))} sur {mmss(VOICE_MAX_CONVERSATION_SECONDS)}.
+          La conversation s’arrête d’elle-même après {formatVoiceDurationFr(VOICE_MAX_CONVERSATION_SECONDS)}.
         </p>
       )}
       {/* Status bar */}
@@ -397,13 +467,16 @@ export default function VoicePracticeSession({
               Passer à l&apos;auto-évaluation <ArrowRight className="w-4 h-4" />
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => { setLines([]); bufferRef.current = []; turnIndexRef.current = 0; sessionIdRef.current = null; void start() }}
-            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 text-white/70 text-sm font-medium hover:bg-white/15 hover:text-white transition-all"
-          >
-            <RotateCcw className="w-4 h-4" /> Réessayer
-          </button>
+          {/* CX-RAPID-09 (VOC-05): no retry offered once no attempt remains. */}
+          {attemptsRemaining !== 0 && (
+            <button
+              type="button"
+              onClick={() => { setLines([]); setElapsed(null); bufferRef.current = []; turnIndexRef.current = 0; sessionIdRef.current = null; void start() }}
+              className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white/10 text-white/70 text-sm font-medium hover:bg-white/15 hover:text-white transition-all"
+            >
+              <RotateCcw className="w-4 h-4" /> Réessayer
+            </button>
+          )}
           {!sessionIdRef.current && (
             <button
               type="button"

@@ -12,6 +12,15 @@
 export const VOICE_ATTEMPTS_PER_LESSON = 5
 
 /**
+ * VOC-05: what the learner reads once the attempts are used. Here rather than in
+ * the server-only policy because the screen says it too, the moment the last
+ * attempt starts; the server's refusal uses this same text.
+ */
+export const VOICE_ATTEMPTS_EXHAUSTED_FR =
+  `Vous avez utilisé vos ${VOICE_ATTEMPTS_PER_LESSON} essais d’entraînement vocal pour cette leçon pendant votre période d’accès. ` +
+  'Le reste de la leçon reste entièrement accessible.'
+
+/**
  * The longest a conversation may last. The agents enforce it at the provider
  * (`conversation_config.conversation.max_duration_seconds`, lib/voice/provisioning.ts),
  * so it bounds the provider minutes, and therefore the cost, of one attempt.
@@ -19,6 +28,15 @@ export const VOICE_ATTEMPTS_PER_LESSON = 5
  * was provisioned without it.
  */
 export const VOICE_MAX_CONVERSATION_SECONDS = 300
+
+/**
+ * When an attempt is used, in the words proposed for the CGV, article 8
+ * (docs/voice/F2-04-TEXTES-JURIDIQUES-PROPOSES.md), so the screen and the
+ * conditions say the same thing.
+ */
+export const ATTEMPT_RULE_FR =
+  'Un essai est décompté au lancement de la conversation, même si elle est interrompue ensuite. ' +
+  'Un refus d’accès au micro, ou une erreur survenue avant le lancement, ne consomme pas d’essai.'
 
 /** Extra time the screen allows past the cap before it ends the call itself. */
 export const VOICE_CLIENT_GRACE_SECONDS = 15

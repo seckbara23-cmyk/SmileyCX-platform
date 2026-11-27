@@ -17,7 +17,9 @@ import LessonNavigation, { type NavLesson } from '@/components/lms/LessonNavigat
 import AutoAdvanceBanner from '@/components/lms/AutoAdvanceBanner'
 import ExerciseBlock, { type ExerciseData } from '@/components/lms/ExerciseBlock'
 import VoicePracticeBlock from '@/components/ai/VoicePracticeBlock'
+import VoiceComingSoon from '@/components/ai/VoiceComingSoon'
 import { VOICE_LESSON_PROBE } from '@/lib/ai/flags'
+import { isVoiceMarkedLesson } from '@/lib/voice/limits'
 import { fetchVoiceScenario, type VoiceScenario } from '@/app/actions/ai-practice'
 import { completeLesson } from '@/app/actions/progress'
 
@@ -64,6 +66,9 @@ export default function LessonPlayerPage() {
   const [finalExamPassed,  setFinalExamPassed]  = useState(false)
   const [exercises,        setExercises]        = useState<ExerciseData[]>([])
   const [voiceScenario,    setVoiceScenario]    = useState<VoiceScenario | null>(null)
+  // CX-RAPID-09: true once the server has answered (or was never asked), so a 🎤
+  // lesson says « bientôt disponible » only when no exercise is coming.
+  const [voiceSettled,     setVoiceSettled]     = useState(!VOICE_LESSON_PROBE)
   // XPA-8 B-2.6 — set when the server REFUSES a completion the UI had already
   // shown optimistically. Null in the overwhelmingly common case.
   const [completionError,  setCompletionError]  = useState<string | null>(null)
@@ -382,7 +387,9 @@ export default function LessonPlayerPage() {
     // without the flag (i.e. production by default) make zero extra requests
     // and render exactly as before. Fails safe to null (no block) on any error.
     if (VOICE_LESSON_PROBE) {
+      setVoiceSettled(false)
       fetchVoiceScenario(lesson.id).then(setVoiceScenario).catch(() => setVoiceScenario(null))
+        .finally(() => setVoiceSettled(true))
     }
 
     supabase
@@ -822,8 +829,9 @@ export default function LessonPlayerPage() {
             ))}
 
             {VOICE_LESSON_PROBE && voiceScenario && (
-              <VoicePracticeBlock scenario={voiceScenario} pilotMode={PILOT_MODE} />
+              <VoicePracticeBlock key={voiceScenario.id} scenario={voiceScenario} pilotMode={PILOT_MODE} />
             )}
+            {!voiceScenario && voiceSettled && isVoiceMarkedLesson(lesson.title) && <VoiceComingSoon />}
 
             {completionError && (
               <p
