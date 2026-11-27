@@ -40,14 +40,15 @@ afterEach(() => cleanup())
 
 /**
  * [name, text, recorded constant, published number]. CX-RAPID-09 PAI-01 took
- * card out of the CGU, the CGV and the privacy policy, which is a new version
- * of each (lib/legal/versions.ts, VERSION HISTORY); the legal notice is unchanged.
+ * card out of the CGU, the CGV and the privacy policy, and CAT-06 changed the
+ * commercial name in the legal notice: a new version of each
+ * (lib/legal/versions.ts, VERSION HISTORY).
  */
 const DOCS: [string, LegalText, string, string][] = [
   ['CGU', CGU, TERMS_VERSION, '1.1'],
   ['CGV', CGV, SALES_TERMS_VERSION, '1.1'],
   ['privacy', PRIVACY, PRIVACY_VERSION, '1.1'],
-  ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION, '1.0'],
+  ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION, '1.1'],
 ]
 
 describe('XP-LAUNCH-FINAL-11 · the four texts, at their published version', () => {

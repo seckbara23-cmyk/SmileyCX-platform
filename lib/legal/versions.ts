@@ -26,6 +26,10 @@
  *     describing a method that was never offered, adds no obligation and takes
  *     no right away. Every purchase from now on records CGU/CGV 1.1 on its
  *     order, and every new account records CGU/privacy 1.1.
+ * 1.1 (legal notice; CGU art. 1 within the same CGU 1.1) — the commercial name
+ *     is XP Client Academy, as in the client's reference legal notice (CAT-06);
+ *     the intellectual-property sentence names it alone. The registered
+ *     company, XP CLIENT SUARL, with its RCCM and NINEA, is unchanged.
  *
  * Dependency-free so client and server components can both import it.
  */
@@ -44,7 +48,7 @@ export const PRIVACY_VERSION = '1.1'
 export const SALES_TERMS_VERSION = '1.1'
 
 /** Mentions légales. Displayed only; nobody accepts them. */
-export const LEGAL_NOTICE_VERSION = '1.0'
+export const LEGAL_NOTICE_VERSION = '1.1'
 
 /**
  * True while the published texts await the lawyer's review. Drives a factual
