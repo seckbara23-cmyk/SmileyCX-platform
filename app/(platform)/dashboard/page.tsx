@@ -2,9 +2,12 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { BookOpen, Award, ArrowRight, Play, CheckCircle, ClipboardList, Star, ExternalLink, Mail, AlertTriangle, Compass } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
-import { PILOT_MODE } from '@/lib/pilot'
 import ResendVerificationButton from './ResendVerificationButton'
 import { learnerAccessEndDates } from '@/lib/entitlements/access-end-dates'
+import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
+import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
+import { courseEntryLabel, resolveCourseEntry, orderedLessons, type CourseEntryKind, type OutlineModule } from '@/lib/learn/resume'
+import { LESSON_OPENS_COLUMNS, lessonOpensFromResult } from '@/lib/learn/lesson-opens'
 import type { Metadata } from 'next'
 
 /** One row of the learner-safe `my_course_access` view (migration 037). */
@@ -20,7 +23,7 @@ interface DashboardCourse {
   slug:       string
   title:      string
   cover_url?: string
-  modules:    { id: string; lessons: { id: string }[] }[]
+  modules:    OutlineModule[]
 }
 
 /** One `enrollments` row as the dashboard reads it. */
@@ -47,7 +50,6 @@ function AccessEndNote({ end }: { end: string | null | undefined }) {
   )
 }
 
-type NextStep = 'lesson' | 'quiz' | 'final-exam' | 'certificate' | 'done'
 
 export default async function DashboardPage() {
   const supabase = await createClient()
@@ -74,6 +76,17 @@ export default async function DashboardPage() {
   // once. Progress is computed per course in memory from the learner's own
   // completed lessons — the same rows the per-course queries returned, filtered
   // here instead of in the URL. Nothing is read that was not read before.
+  //
+  // CX-RAPID-09 S2-17 / S2-10: the same single wait, three more reads in it.
+  // The outline now carries `order_index` (the embed had no ordering, so "the
+  // first incomplete lesson" followed database order: « Commencer » opened
+  // module 2, lesson 2). The learner's quizzes and passing attempts are read in
+  // EVERY mode, because the module quiz is a step of the journey and the
+  // assessments are shown beside the progress. `lesson_opens` is the resume
+  // point; until migration 070 is applied that read fails and resume falls
+  // back to the ordered first incomplete lesson. The quiz read is unfiltered on
+  // purpose: RLS returns only quizzes of courses this learner may open, and
+  // each course picks its own rows in memory, so no second wait is needed.
   const [
     { data: profile },
     { data: accessRows },
@@ -81,7 +94,9 @@ export default async function DashboardPage() {
     accessEnds,
     { data: certs },
     { data: completedRows },
-    passedAttempts,
+    { data: passedAttempts },
+    { data: quizRows },
+    opensResult,
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     // The learner-safe view, NOT the entitlements table — that one is revoked
@@ -91,7 +106,7 @@ export default async function DashboardPage() {
     supabase.from('my_course_access').select('course_id, has_access, access_ended'),
     supabase
       .from('enrollments')
-      .select('*, courses(*, modules(id, lessons(id)))')
+      .select('*, courses(*, modules(id, slug, title, order_index, lessons(id, slug, title, order_index, duration_minutes)))')
       .eq('user_id', user.id)
       .order('enrolled_at', { ascending: false }),
     // XP-LAUNCH-FINAL-18 — when each open course closes (six months for a
@@ -107,11 +122,13 @@ export default async function DashboardPage() {
       .select('lesson_id')
       .eq('user_id', user.id)
       .eq('is_completed', true),
-    // Quiz results count toward progress only outside the pilot, exactly as
-    // before. Skipped entirely in pilot mode, so that mode makes no extra call.
-    PILOT_MODE
-      ? Promise.resolve(null)
-      : supabase.from('quiz_attempts').select('quiz_id').eq('user_id', user.id).eq('passed', true),
+    supabase.from('quiz_attempts').select('quiz_id').eq('user_id', user.id).eq('passed', true),
+    supabase.from('quizzes').select('id, module_id, course_id'),
+    supabase
+      .from('lesson_opens')
+      .select(LESSON_OPENS_COLUMNS)
+      .eq('user_id', user.id)
+      .then(r => r, () => ({ data: null, error: { code: 'unavailable' } })),
   ])
 
   if (!profile) redirect('/login')
@@ -129,95 +146,45 @@ export default async function DashboardPage() {
 
   const completedLessonIds = new Set((completedRows ?? []).map(r => r.lesson_id as string))
 
-  // ── Quizzes: outside the pilot only, one round trip for every course ──
-  // Previously three sequential queries PER COURSE. Module quizzes are found by
-  // the modules of the courses that have lessons, final exams by course, and
-  // each course then picks its own rows in memory.
-  const coursesWithLessons = activeEnrollments
-    .map(e => e.courses)
-    .filter((c): c is DashboardCourse => !!c && (c.modules ?? []).some(m => (m.lessons ?? []).length > 0))
-  let moduleQuizzes: { id: string; module_id: string }[] = []
-  const finalExamByCourse = new Map<string, string>()
-  if (!PILOT_MODE && coursesWithLessons.length > 0) {
-    const modIds    = coursesWithLessons.flatMap(c => (c.modules ?? []).map(m => m.id))
-    const courseIds = coursesWithLessons.map(c => c.id)
-    const [{ data: modQuizData }, { data: finalExamData }] = await Promise.all([
-      modIds.length > 0
-        ? supabase.from('quizzes').select('id, module_id').in('module_id', modIds)
-        : Promise.resolve({ data: [] as { id: string; module_id: string }[] }),
-      supabase.from('quizzes').select('id, course_id').in('course_id', courseIds).is('module_id', null),
-    ])
-    moduleQuizzes = (modQuizData ?? []) as { id: string; module_id: string }[]
-    // At most one final exam per course; keep the first, as `limit(1)` did.
-    for (const q of (finalExamData ?? []) as { id: string; course_id: string }[]) {
-      if (!finalExamByCourse.has(q.course_id)) finalExamByCourse.set(q.course_id, q.id)
-    }
+  const passedQuizIds = new Set(((passedAttempts ?? []) as { quiz_id: string }[]).map(a => a.quiz_id))
+  const allQuizzes    = (quizRows ?? []) as { id: string; module_id: string | null; course_id: string | null }[]
+  // Null = no opening known (070 not applied, or the read failed).
+  const opens         = lessonOpensFromResult(opensResult)
+
+  type ProgressRow = {
+    enrollment:  DashboardEnrollment
+    progression: CourseProgression | null
+    continueUrl: string
+    entryKind:   CourseEntryKind
   }
-  const passedQuizIds = new Set(
-    ((passedAttempts?.data ?? []) as { quiz_id: string }[]).map(a => a.quiz_id),
-  )
 
-  const progressData = activeEnrollments.map(e => {
-    if (!e.courses) {
-      return { enrollment: e, total: 0, completed: 0, percentage: 0, continueUrl: '/courses', nextStep: 'lesson' as NextStep }
+  const progressData: ProgressRow[] = activeEnrollments.map(e => {
+    const course = e.courses
+    if (!course) {
+      return { enrollment: e, progression: null, continueUrl: '/courses', entryKind: 'start' as const }
     }
+    const modules   = course.modules ?? []
+    const lessonIds = orderedLessons(modules).map(x => x.lesson.id)
+    const { moduleQuizByModule, finalExamId } =
+      classifyCourseQuizzes(allQuizzes, new Set(modules.map(m => m.id)), course.id)
 
-    const lessonIds = (e.courses.modules ?? []).flatMap(m =>
-      (m.lessons ?? []).map(l => ({ lessonId: l.id, moduleId: m.id }))
-    )
-    const lessonIdList = lessonIds.map(x => x.lessonId)
-
-    // This course's completed lessons: the learner's completions, restricted
-    // to the lessons of this course, exactly as the per-course `in` filter did.
-    const completedSet = new Set(lessonIdList.filter(id => completedLessonIds.has(id)))
-    let total     = lessonIdList.length
-    let completed = completedSet.size
-    let smartContinueUrl: string | null = null
-    let nextStep: NextStep = 'lesson'
-
-    if (!PILOT_MODE && total > 0) {
-      const modIds      = new Set((e.courses.modules ?? []).map(m => m.id))
-      const modQuizzes  = moduleQuizzes.filter(q => modIds.has(q.module_id))
-      const finalExamId = finalExamByCourse.get(e.courses.id) ?? null
-      const allQuizIds = [
-        ...modQuizzes.map(q => q.id),
-        ...(finalExamId ? [finalExamId] : []),
-      ]
-
-      if (allQuizIds.length > 0) {
-        total     += allQuizIds.length
-        completed += allQuizIds.filter(id => passedQuizIds.has(id)).length
-
-        if (lessonIdList.every(id => completedSet.has(id))) {
-          const pendingModQuiz = modQuizzes.find(q => !passedQuizIds.has(q.id))
-          if (pendingModQuiz) {
-            smartContinueUrl = `/learn/${e.courses.slug}/${pendingModQuiz.module_id}/quiz`
-            nextStep = 'quiz'
-          } else if (finalExamId && !passedQuizIds.has(finalExamId)) {
-            smartContinueUrl = `/learn/${e.courses.slug}/final-exam`
-            nextStep = 'final-exam'
-          } else {
-            smartContinueUrl = `/certificate/${e.courses.slug}`
-            nextStep = 'certificate'
-          }
-        }
-      }
-    }
-
-    const firstIncomplete = lessonIds.find(x => !completedSet.has(x.lessonId))
-    const targetLesson    = firstIncomplete ?? lessonIds[0]
-    const continueUrl = smartContinueUrl ?? (targetLesson
-      ? `/learn/${e.courses.slug}/${targetLesson.moduleId}/${targetLesson.lessonId}`
-      : `/courses/${e.courses.slug}`)
-
-    return {
-      enrollment: e,
-      total,
-      completed,
-      percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
-      continueUrl,
-      nextStep,
-    }
+    const progression = summariseProgression({
+      lessonIds,
+      completedLessonIds: completedLessonIds,
+      moduleQuizIds:      Array.from(moduleQuizByModule.values()),
+      finalExamId,
+      passedQuizIds,
+    })
+    const entry = resolveCourseEntry({
+      courseSlug: course.slug,
+      modules,
+      completedLessonIds,
+      opens: opens ? opens.filter(o => !o.course_id || o.course_id === course.id) : null,
+      moduleQuizByModule,
+      finalExamId,
+      passedQuizIds,
+    })
+    return { enrollment: e, progression, continueUrl: entry.href, entryKind: entry.kind }
   })
 
   const courseSlugById = new Map(
@@ -235,9 +202,11 @@ export default async function DashboardPage() {
   const firstName         = (profile.first_name || profile.full_name || profile.email).split(' ')[0]
   const emailVerified     = Boolean(user.email_confirmed_at)
   const accountStatus     = (profile.account_status as string | undefined) ?? 'active'
-  const inProgress        = progressData.filter(p => p.percentage < 100)
-  const completedCourses  = progressData.filter(p => p.percentage === 100)
-  const totalStepsDone    = progressData.reduce((n, p) => n + p.completed, 0)
+  // "Terminée" = the whole journey: every lesson, every module quiz, the final
+  // exam if there is one. Lessons alone are 100 % progress, not a finished course.
+  const inProgress        = progressData.filter(p => !p.progression?.journeyComplete)
+  const completedCourses  = progressData.filter(p => !!p.progression?.journeyComplete)
+  const totalLessonsDone  = progressData.reduce((n, p) => n + (p.progression?.lessons.completed ?? 0), 0)
 
   return (
     <div className="bg-light min-h-screen py-8 md:py-10">
@@ -288,7 +257,7 @@ export default async function DashboardPage() {
         <div className="cx-card flex divide-x divide-black/[0.06] mb-7 overflow-hidden">
           {([
             { Icon: BookOpen,    value: enrollments?.length ?? 0, label: 'Formation(s)',      color: 'text-primary' },
-            { Icon: Play,        value: totalStepsDone,            label: 'Étapes complétées', color: 'text-secondary' },
+            { Icon: Play,        value: totalLessonsDone,          label: 'Leçons terminées',  color: 'text-secondary' },
             { Icon: Award,       value: certs?.length ?? 0,        label: 'Certificat(s)',     color: 'text-amber-500' },
             { Icon: CheckCircle, value: completedCourses.length,   label: 'Terminée(s)',       color: 'text-success' },
           ] as const).map(({ Icon, value, label, color }) => (
@@ -314,28 +283,23 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <div className="grid md:grid-cols-2 gap-3">
-              {inProgress.map(({ enrollment, total, completed: done, percentage, continueUrl, nextStep }) => {
+              {inProgress.map(({ enrollment, progression, continueUrl, entryKind }) => {
                 const c = enrollment.courses
-                if (!c) return null
+                if (!c || !progression) return null
 
-                const CtaIcon = nextStep === 'quiz'          ? ClipboardList
-                              : nextStep === 'final-exam'    ? Star
-                              : nextStep === 'certificate'   ? Award
+                const CtaIcon = entryKind === 'module-quiz' ? ClipboardList
+                              : entryKind === 'final-exam'  ? Star
+                              : entryKind === 'certificate' ? Award
                               : Play
-                const ctaLabel = percentage === 0              ? 'Commencer'
-                               : nextStep === 'quiz'           ? 'Passer le quiz'
-                               : nextStep === 'final-exam'     ? 'Passer l\'examen final'
-                               : nextStep === 'certificate'    ? 'Obtenir le certificat'
-                               : 'Continuer'
-                const ctaClass = nextStep === 'quiz'        ? 'bg-secondary'
-                               : nextStep === 'final-exam'  ? 'bg-gradient-to-r from-amber-600 to-amber-400'
-                               : nextStep === 'certificate' ? 'bg-success'
+                const ctaClass = entryKind === 'module-quiz' ? 'bg-secondary'
+                               : entryKind === 'final-exam'  ? 'bg-gradient-to-r from-amber-600 to-amber-400'
+                               : entryKind === 'certificate' ? 'bg-success'
                                : 'bg-primary'
-                const stepChip = nextStep === 'quiz'        ? { label: 'Quiz requis',          cls: 'text-secondary bg-secondary/10' }
-                               : nextStep === 'final-exam'  ? { label: 'Examen final',          cls: 'text-amber-600 bg-amber-100' }
-                               : nextStep === 'certificate' ? { label: 'Certificat prêt',       cls: 'text-success bg-green-50' }
-                               : percentage === 0           ? { label: 'Non commencée',         cls: 'text-cx-gray bg-light border border-black/[0.08]' }
-                               :                              { label: 'En cours',               cls: 'text-primary bg-primary/10' }
+                const stepChip = entryKind === 'module-quiz' ? { label: 'Quiz du module',  cls: 'text-secondary bg-secondary/10' }
+                               : entryKind === 'final-exam'  ? { label: 'Examen final',    cls: 'text-amber-700 bg-amber-100' }
+                               : entryKind === 'certificate' ? { label: 'Certificat',      cls: 'text-success bg-green-50' }
+                               : entryKind === 'start'       ? { label: 'Non commencée',   cls: 'text-cx-gray bg-light border border-black/[0.08]' }
+                               :                               { label: 'En cours',        cls: 'text-primary bg-primary/10' }
 
                 return (
                   <div key={enrollment.id} className="cx-card p-4">
@@ -346,21 +310,13 @@ export default async function DashboardPage() {
                       </span>
                     </div>
                     <AccessEndNote end={accessEnds.get(enrollment.course_id)} />
-                    <div className="mb-3">
-                      <div className="flex justify-between text-xs text-cx-gray mb-1">
-                        <span>{done} / {total} étapes</span>
-                        <span className="font-semibold text-primary">{percentage}%</span>
-                      </div>
-                      <div className="cx-progress-bar">
-                        <div className="cx-progress-bar-fill" style={{ width: `${percentage}%` }} />
-                      </div>
-                    </div>
+                    <CourseProgressSummary className="mb-3" progression={progression} />
                     <Link
                       href={continueUrl}
                       className={`flex items-center justify-center gap-2 px-4 py-2 text-white font-semibold rounded-cx hover:opacity-90 transition-opacity text-sm w-full ${ctaClass}`}
                     >
                       <CtaIcon className="w-3.5 h-3.5" />
-                      {ctaLabel}
+                      {courseEntryLabel(entryKind)}
                     </Link>
                   </div>
                 )
@@ -376,7 +332,7 @@ export default async function DashboardPage() {
               <CheckCircle className="w-3.5 h-3.5 text-success" /> Formations terminées
             </h2>
             <div className="grid md:grid-cols-2 gap-3">
-              {completedCourses.map(({ enrollment, total, completed: done, continueUrl }) => {
+              {completedCourses.map(({ enrollment, progression, continueUrl }) => {
                 const c = enrollment.courses
                 if (!c) return null
                 const cert = (certs ?? []).find(ct => {
@@ -392,7 +348,7 @@ export default async function DashboardPage() {
                       </span>
                     </div>
                     <AccessEndNote end={accessEnds.get(enrollment.course_id)} />
-                    <p className="text-xs text-success font-medium mb-3">{done} / {total} étapes complétées</p>
+                    {progression && <CourseProgressSummary className="mb-3" progression={progression} />}
                     <div className="flex gap-2">
                       <Link
                         href={continueUrl}

@@ -17,6 +17,10 @@ import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
 import { getPublicPathsForCourse, pathHref } from '@/lib/queries/catalogue'
 import { PUBLIC_PATHWAYS_VISIBLE } from '@/lib/catalogue/visibility'
 import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
+import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
+import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
+import { resolveCourseEntry, orderedLessons } from '@/lib/learn/resume'
+import { LESSON_OPENS_COLUMNS, lessonOpensFromResult } from '@/lib/learn/lesson-opens'
 import type { Metadata } from 'next'
 
 const COURSE_META: Record<string, { number: number; objectives: string[]; image: string }> = {
@@ -207,70 +211,71 @@ export default async function CourseDetailPage({ params }: Props) {
     isEnrolled = !!enroll
   }
 
-  // For enrolled users: load progress to drive smart CTA and progress card
+  // For enrolled users: load progress to drive smart CTA and progress card.
+  //
+  // CX-RAPID-09 S2-10 / S2-17: the figures come from the shared rule
+  // (lib/learn/progression.ts: completed lessons / lessons, assessments
+  // beside it) and the target from the shared resume rule (lib/learn/resume.ts:
+  // the last lesson left, else the first incomplete lesson in the player's
+  // order). This block used to compute its own totals, counting quizzes as
+  // steps, and could disagree with the dashboard and the player.
   type CourseProgress = {
     completedLessons: number; totalLessons: number
     completedSteps: number;  totalSteps: number
     percentage: number; continueUrl: string
     nextStep: 'lesson' | 'quiz' | 'final-exam' | 'certificate'
+    progression: CourseProgression
   }
   let enrolledProgress: CourseProgress | null = null
 
   if (isEnrolled && user && dbCourse) {
-    const allLessonPairs = modules.flatMap((m: any) =>
-      (m.lessons ?? []).map((l: any) => ({ lessonId: l.id as string, moduleId: m.id as string }))
-    )
-    const allLessonIds = allLessonPairs.map(x => x.lessonId)
+    const allLessonIds = orderedLessons(modules as any).map(x => x.lesson.id)
     const moduleIds    = modules.map((m: any) => m.id as string)
-    // UAT-ROUTE-01: never interpolate a possibly-absent segment. `modules` is
-    // RLS-filtered, so it is empty for an unentitled learner and the old
-    // template produced "/learn/<slug>/undefined/undefined".
-    const lessonHrefFallback = learnEntryHref(slug, modules)
 
-    const [{ data: lessonProgress }, { data: modQuizRaw }, { data: finalExamQ }] = await Promise.all([
+    const [{ data: lessonProgress }, { data: courseQuizzes }, { data: passed }, opensResult] = await Promise.all([
       supabase.from('lesson_progress').select('lesson_id')
         .eq('user_id', user.id).eq('is_completed', true)
         .in('lesson_id', allLessonIds.length > 0 ? allLessonIds : ['__none__']),
-      moduleIds.length > 0
-        ? supabase.from('quizzes').select('id, module_id').in('module_id', moduleIds)
-        : Promise.resolve({ data: [] as { id: string; module_id: string }[] }),
-      supabase.from('quizzes').select('id').eq('course_id', dbCourse.id).is('module_id', null).limit(1).maybeSingle(),
+      // RLS returns only quizzes of courses this learner may open; this
+      // course's are picked in memory.
+      supabase.from('quizzes').select('id, module_id, course_id'),
+      supabase.from('quiz_attempts').select('quiz_id').eq('user_id', user.id).eq('passed', true),
+      // Until migration 070 is applied this read fails: no opening known.
+      supabase.from('lesson_opens').select(LESSON_OPENS_COLUMNS)
+        .eq('user_id', user.id).eq('course_id', dbCourse.id)
+        .then(r => r, () => ({ data: null, error: { code: 'unavailable' } })),
     ])
 
-    const completedSet = new Set((lessonProgress ?? []).map(r => r.lesson_id as string))
-    const modQuizzes   = ((modQuizRaw ?? []) as { id: string; module_id: string }[])
-    const allQuizIds   = [...modQuizzes.map(q => q.id), ...(finalExamQ ? [finalExamQ.id] : [])]
-    let passedIds      = new Set<string>()
+    const completedSet  = new Set((lessonProgress ?? []).map(r => r.lesson_id as string))
+    const passedIds     = new Set((passed ?? []).map((a: { quiz_id: string }) => a.quiz_id))
+    const { moduleQuizByModule, finalExamId } = classifyCourseQuizzes(
+      (courseQuizzes ?? []) as { id: string; module_id: string | null; course_id: string | null }[],
+      new Set(moduleIds), dbCourse.id as string)
 
-    if (allQuizIds.length > 0) {
-      const { data: passed } = await supabase.from('quiz_attempts').select('quiz_id')
-        .eq('user_id', user.id).eq('passed', true).in('quiz_id', allQuizIds)
-      passedIds = new Set((passed ?? []).map((a: { quiz_id: string }) => a.quiz_id))
+    const progression = summariseProgression({
+      lessonIds: allLessonIds, completedLessonIds: completedSet,
+      moduleQuizIds: Array.from(moduleQuizByModule.values()), finalExamId, passedQuizIds: passedIds,
+    })
+    const entry = resolveCourseEntry({
+      courseSlug: slug, modules: modules as any, completedLessonIds: completedSet,
+      opens: lessonOpensFromResult(opensResult), moduleQuizByModule, finalExamId, passedQuizIds: passedIds,
+    })
+    const nextStep: CourseProgress['nextStep'] =
+      entry.kind === 'module-quiz' ? 'quiz'
+      : entry.kind === 'final-exam' ? 'final-exam'
+      : entry.kind === 'certificate' ? 'certificate'
+      : 'lesson'
+
+    enrolledProgress = {
+      completedLessons: progression.lessons.completed,
+      totalLessons:     progression.lessons.total,
+      completedSteps:   progression.lessons.completed,
+      totalSteps:       progression.lessons.total,
+      percentage:       progression.lessons.percent,
+      continueUrl:      entry.href,
+      nextStep,
+      progression,
     }
-
-    const completedLessons = completedSet.size
-    const totalSteps    = allLessonIds.length + allQuizIds.length
-    const completedSteps = completedLessons + allQuizIds.filter(id => passedIds.has(id)).length
-    const percentage    = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0
-
-    let continueUrl: string = lessonHrefFallback
-    let nextStep: CourseProgress['nextStep'] = 'lesson'
-
-    if (allLessonIds.every(id => completedSet.has(id))) {
-      const pendingModQuiz = modQuizzes.find(q => !passedIds.has(q.id))
-      if (pendingModQuiz) {
-        continueUrl = `/learn/${slug}/${pendingModQuiz.module_id}/quiz`; nextStep = 'quiz'
-      } else if (finalExamQ && !passedIds.has(finalExamQ.id)) {
-        continueUrl = `/learn/${slug}/final-exam`; nextStep = 'final-exam'
-      } else {
-        continueUrl = `/certificate/${slug}`; nextStep = 'certificate'
-      }
-    } else {
-      const first = allLessonPairs.find(x => !completedSet.has(x.lessonId))
-      if (first) continueUrl = `/learn/${slug}/${first.moduleId}/${first.lessonId}`
-    }
-
-    enrolledProgress = { completedLessons, totalLessons: allLessonIds.length, completedSteps, totalSteps, percentage, continueUrl, nextStep }
   }
 
   const totalLessons   = modules.reduce((n: number, m: typeof COURSE_MODULES[number]) => n + m.lessons.length, 0)
@@ -585,29 +590,7 @@ export default async function CourseDetailPage({ params }: Props) {
               {/* Enrolled progress card */}
               {isEnrolled && enrolledProgress && enrolledProgress.totalSteps > 0 && (
                 <div className="bg-white rounded-xl border border-black/[0.06] p-4 mt-1">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-bold text-dark">Ma progression</span>
-                    <span className="text-sm font-extrabold text-primary">{enrolledProgress.percentage}%</span>
-                  </div>
-                  <div className="cx-progress-bar mb-2.5">
-                    <div className="cx-progress-bar-fill" style={{ width: `${enrolledProgress.percentage}%` }} />
-                  </div>
-                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-                    <span className="text-xs text-cx-gray">
-                      {enrolledProgress.completedLessons} / {enrolledProgress.totalLessons} leçon{enrolledProgress.totalLessons !== 1 ? 's' : ''}
-                    </span>
-                    {enrolledProgress.nextStep !== 'lesson' && (
-                      <span className={`text-xs font-semibold ${
-                        enrolledProgress.nextStep === 'quiz'       ? 'text-secondary'
-                        : enrolledProgress.nextStep === 'final-exam' ? 'text-amber-600'
-                        : 'text-success'
-                      }`}>
-                        {enrolledProgress.nextStep === 'quiz'       ? '→ Quiz du module requis'
-                        : enrolledProgress.nextStep === 'final-exam' ? '→ Examen final disponible'
-                        : '→ Prêt pour le certificat'}
-                      </span>
-                    )}
-                  </div>
+                  <CourseProgressSummary title="Ma progression" progression={enrolledProgress.progression} />
                 </div>
               )}
             </div>

@@ -347,7 +347,11 @@ describe('XPA-8 B-2.6 — PLATFORM_MODE is not an academic authority', () => {
     // The sidebar's pilot links, the voice block's anonymous id and the quiz
     // gate are all still mode-driven. B-2.6 changed completion, not the mode.
     expect(stripJs(read('components/lms/LessonSidebar.tsx'))).toMatch(/pilotMode/)
-    expect(PLAYER).toMatch(/nextIsBlocked\s*=\s*!PILOT_MODE/)
+    // CX-RAPID-09 S2-13: the module-quiz lock (`nextIsBlocked = !PILOT_MODE &&
+    // ...`) was exactly the mode coupling B-2.6 removed from completion, and it
+    // made production skip the module quiz. It is gone; the module quiz is a
+    // step in every mode, so the player no longer has a mode-driven quiz rule.
+    expect(PLAYER).not.toMatch(/nextIsBlocked/)
     expect(PLAYER).toMatch(/VoicePracticeBlock[\s\S]{0,80}?pilotMode=\{PILOT_MODE\}/)
   })
 })

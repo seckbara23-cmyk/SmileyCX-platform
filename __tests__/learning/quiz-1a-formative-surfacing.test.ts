@@ -58,7 +58,8 @@ describe('QUIZ-1A — discovery', () => {
 
   it('1. lesson-scoped formative quizzes are discovered', () => {
     const s = src()
-    expect(s).toMatch(/\.select\('id, lesson_id'\)/)
+    // CX-RAPID-09 LIV-01 adds the title, so the player can NAME the warm-up.
+    expect(s).toMatch(/\.select\('id, lesson_id, title'\)/)
     expect(s).toMatch(/\.in\('lesson_id', lessonIds\)/)
     // Scoped to genuinely formative rows: a module quiz or a final exam must
     // not be picked up by this lookup.
@@ -68,7 +69,10 @@ describe('QUIZ-1A — discovery', () => {
 
   it('2. module-scoped discovery is preserved unchanged', () => {
     const s = src()
-    expect(s).toMatch(/\.select\('module_id'\)\.in\('module_id', modIds\)/)
+    // CX-RAPID-09: the quiz ids come along, so a module is validated by a pass
+    // on ITS OWN quiz rather than by any attempt filed under its module id
+    // (the warm-up was filed that way and validated the whole module).
+    expect(s).toMatch(/\.select\('id, module_id'\)\.in\('module_id', modIds\)/)
     expect(s).toMatch(/setModulesWithQuiz\(gated\)/)
   })
 
@@ -99,27 +103,26 @@ describe('QUIZ-1A — offer, not gate (Ruling 1)', () => {
     expect(r).not.toMatch(/\$\{i\.module\?\.id\}/)
   })
 
-  it('the pilot short-cut can no longer strand the offer — THE UAT DEFECT', () => {
-    // Production runs PLATFORM_MODE=pilot. The old inline function opened with
-    // `if (PILOT_MODE) return nextLesson`, above every quiz branch, so the
-    // formative offer was dead code on the deployed build.
+  it('no pilot short-cut can strand an offer or a step — THE UAT DEFECT, twice', () => {
+    // Production runs PLATFORM_MODE=pilot. QUIZ-1A moved one pilot short-cut
+    // below the warm-up offer; CX-RAPID-09 S2-13 found the module quiz still
+    // behind `!pilotMode` and removed the mode from the decision altogether.
     const r = stripJs(read(RESOLVER))
-    const offerAt = r.indexOf("label: 'Faire le quiz'")
-    const pilotAt = r.indexOf('if (i.pilotMode) return nextLessonTarget')
-    expect(offerAt).toBeGreaterThan(-1)
-    expect(pilotAt).toBeGreaterThan(-1)
-    expect(pilotAt, 'the pilot short-cut must come AFTER the offer').toBeGreaterThan(offerAt)
+    expect(r).toMatch(/label: 'Faire le quiz'/)
+    expect(r, 'the resolver consults the operating mode again').not.toMatch(/pilotMode|PILOT_MODE/)
   })
 
-  it('6/7. the formative quiz is NOT part of the blocking condition', () => {
+  it('6/7. nothing blocks: neither the warm-up nor the module quiz is a lock', () => {
+    // CX-RAPID-09 S2-11 / S2-13: `nextIsBlocked` was the module-quiz LOCK, armed
+    // only outside pilot mode. Module quizzes are formative; the module quiz is
+    // now the next STEP (resolveNextStep), in every mode, and nothing locks.
     const s = src()
-    const line = s.split('\n').find(l => l.includes('const nextIsBlocked'))
-    expect(line, 'nextIsBlocked must exist').toBeTruthy()
-    expect(line).not.toContain('lessonQuiz')
-    expect(line).not.toContain('attemptedQuizzes')
-    // Its terms are exactly the pre-existing module-gate terms.
-    expect(line).toContain('currentModHasQuiz')
-    expect(line).toContain('currentModPassed')
+    expect(s).not.toMatch(/nextIsBlocked/)
+    expect(s).toMatch(/const nextStep = resolveNextStep\(stepInput\)/)
+    const input = s.slice(s.indexOf('const stepInput'), s.indexOf('const nextStep'))
+    expect(input).not.toContain('lessonQuiz')
+    expect(input).toContain('currentModHasQuiz')
+    expect(input).toContain('currentModPassed')
   })
 
   it('the module gate is evaluated BEFORE the formative offer, so a gate is never bypassed', () => {
@@ -130,8 +133,8 @@ describe('QUIZ-1A — offer, not gate (Ruling 1)', () => {
     expect(offerAt).toBeGreaterThan(gateAt)
   })
 
-  it('QUIZ-1A does not arm the dormant module gate — it keeps its !pilotMode guard', () => {
-    expect(stripJs(read(RESOLVER))).toMatch(/if \(!i\.pilotMode && i\.isLastLessonInModule && i\.moduleHasQuiz/)
+  it('S2-13: the module quiz step is mode-independent (it used to carry !pilotMode)', () => {
+    expect(stripJs(read(RESOLVER))).toMatch(/if \(i\.isLastLessonInModule && i\.moduleHasQuiz && !i\.moduleQuizPassed\)/)
   })
 
   it('8. requires_final_exam / certificate authority is untouched by this phase', () => {
@@ -179,13 +182,14 @@ describe('QUIZ-1A — forward resolution and loop safety', () => {
     expect(s).toMatch(/const backHref = quizLessonId/)
   })
 
-  it('the "you must reach X%" claim is not shown for a formative quiz', () => {
+  it('the "you must reach X% to move on" claim is gone (QUI-01)', () => {
+    // It was shown, in red, for a MODULE quiz too, while the button to move on
+    // stayed active. Module quizzes are formative: the copy now says the score
+    // validates the module and blocks nothing.
     const s = q()
     expect(s).toMatch(/\) : isFormativeLessonQuiz \? \(/)
-    const idx = s.indexOf('isFormativeLessonQuiz ? (')
-    const pass = s.indexOf('pour passer au module suivant')
-    expect(idx).toBeGreaterThan(-1)
-    expect(pass).toBeGreaterThan(idx)   // the strict message is the later branch
+    expect(s).not.toContain('pour passer au module suivant')
+    expect(s).toContain('ne bloque pas la suite')
   })
 })
 
