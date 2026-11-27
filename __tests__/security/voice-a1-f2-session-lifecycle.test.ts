@@ -391,7 +391,10 @@ describe('VOICE-A1 F-2 — the client lifecycle authority', () => {
 
   it('15. an unexpected provider disconnect still abandons; Terminer still completes', () => {
     const s = src()
-    expect(s).toMatch(/if \(endingRef\.current\) void finalize\('completed', false\)/)
+    // CX-RAPID-09 (VOC-07): a conversation the AGENT ends (its scenario or its
+    // duration cap is reached) is a completed try, like « Terminer ». Any other
+    // disconnect — network, provider outage — still abandons, and is not counted.
+    expect(s).toMatch(/if \(endingRef\.current \|\| details\.reason === 'agent'\) void finalize\('completed', false\)/)
     expect(s).toMatch(/else void finalize\('abandoned', true/)
   })
 
