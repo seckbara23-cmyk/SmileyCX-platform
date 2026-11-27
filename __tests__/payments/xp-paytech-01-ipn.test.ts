@@ -122,6 +122,19 @@ vi.mock('@/lib/payments/payment-exceptions', () => ({
   hasOpenPaymentException: async () => false,
 }))
 
+// CX-RAPID-09 (ADM-17): the manager's sale notice runs after the transition and
+// is proved on real SQL in the integration suite (« CX-RAPID-09 » describe). Here
+// it would add its own ledger RPC to `rpcCalls`, which this file reads as the
+// completion calls, so it is replaced by a recorder.
+const managerNotices = vi.hoisted(() => [] as { kind: string; paymentId: string }[])
+vi.mock('@/lib/notifications/manager', () => ({
+  notifyManagerOfPayment: async (kind: string, facts: { paymentId: string }) => {
+    managerNotices.push({ kind, paymentId: facts.paymentId })
+    return 'sent'
+  },
+  listManagerNotifications: async () => [],
+}))
+
 vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from() {
