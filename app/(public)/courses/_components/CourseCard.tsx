@@ -44,7 +44,7 @@ export default function CourseCard({ course }: { course: CourseItem }) {
         {!course.available && (
           <div className="absolute inset-0 bg-dark/35 flex items-center justify-center">
             <span className="bg-white text-dark text-xs font-bold px-3 py-1.5 rounded-full inline-flex items-center gap-1.5">
-              <Lock className="w-3 h-3" aria-hidden /> Bient&ocirc;t disponible
+              <Lock className="w-3 h-3" aria-hidden /> &Agrave; venir
             </span>
           </div>
         )}
@@ -55,10 +55,13 @@ export default function CourseCard({ course }: { course: CourseItem }) {
         <h3 className="text-[15px] font-bold text-dark leading-snug mb-2">{course.title}</h3>
         <p className="text-[13px] text-cx-gray leading-relaxed line-clamp-3 flex-1 mb-4">{course.desc}</p>
 
-        {/* Price — straight from the database row, never a mode-dependent caption */}
+        {/* Price — straight from the database row, never a mode-dependent caption.
+            ACC-06: a course to come has no price at all. */}
+        {course.available && (
         <div className="flex items-baseline gap-2 mb-3">
           {course.isFree ? (
-            <span className="text-base font-extrabold text-success">Gratuit</span>
+            // S2-18: charter colours, dark text on orange (AA), never green.
+            <span className="text-sm font-extrabold px-2.5 py-0.5 rounded-full bg-secondary text-footer">Gratuit</span>
           ) : (
             <span className="text-base font-extrabold text-dark">
               {formatPrice(course.price, course.currency)}
@@ -67,6 +70,7 @@ export default function CourseCard({ course }: { course: CourseItem }) {
           {/* XP-LAUNCH-FINAL-08 (D1, D3): six months for a paid course, no end for the free one. */}
           <span className="text-[11px] text-cx-gray">{course.isFree ? 'Accès sans limite de durée' : 'Accès 6 mois'}</span>
         </div>
+        )}
 
         {/* Footer: meta + CTA */}
         <div className="border-t border-black/[0.06] pt-4 flex items-center justify-between gap-3 flex-wrap">
@@ -87,12 +91,10 @@ export default function CourseCard({ course }: { course: CourseItem }) {
               Voir la formation <ArrowRight className="w-3.5 h-3.5" aria-hidden />
             </Link>
           ) : (
-            <Link
-              href={`/contact?parcours=${course.parcours}`}
-              className="inline-flex items-center gap-1.5 px-4 py-2 bg-light border border-black/[0.08] text-cx-gray text-[13px] font-semibold rounded-cx hover:bg-white transition-colors"
-            >
-              &Ecirc;tre notifi&eacute;
-            </Link>
+            // ACC-06: a course to come is announced, never sold: no link, no button.
+            <span className="inline-flex items-center px-3 py-1.5 bg-light border border-black/[0.08] text-cx-gray text-[12px] font-semibold rounded-full">
+              &Agrave; venir
+            </span>
           )}
         </div>
       </div>

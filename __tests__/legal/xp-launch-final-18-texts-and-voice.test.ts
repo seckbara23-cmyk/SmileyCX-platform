@@ -69,15 +69,19 @@ describe('voice practice: no text promises it as a present feature', () => {
   })
 })
 
-describe('identity: XP CLIENT SUARL is the entity, XP Client Consulting its brand (XP-LAUNCH-FINAL-19)', () => {
-  it('the CGU and the legal notice name the entity with its registration and the brand as commercial name', async () => {
+// CX-RAPID-09 CAT-06 replaced the commercial name « XP Client Consulting »
+// (XP-LAUNCH-FINAL-19) with XP Client Academy, as the client's reference legal
+// notice gives it. The certificate issuer name is the certificates workstream's
+// (CER-02) and is no longer pinned here.
+describe('identity: XP CLIENT SUARL is the entity, XP Client Academy its commercial name (CAT-06)', () => {
+  it('the CGU and the legal notice name the entity with its registration and the commercial name', async () => {
     const { LEGAL_NOTICE } = await import('@/lib/legal/documents')
     for (const s of [section(CGU, 'article-1'), section(LEGAL_NOTICE, 'editeur')]) {
       expect(s).toContain('XP CLIENT')
       expect(s).toContain('SUARL')
       expect(s).toContain('SN.DKR.2026.B.38780')
-      expect(s).toContain('Nom commercial : XP Client Consulting')
-      expect(s).not.toContain('Nom commercial : XP Client Academy')
+      expect(s).toContain('Nom commercial : XP Client Academy')
+      expect(s).not.toContain('XP Client Consulting')
     }
   })
 
@@ -85,7 +89,7 @@ describe('identity: XP CLIENT SUARL is the entity, XP Client Consulting its bran
   // as issuer. The footer and metadata keep the commercial brand.
   it('the footer shows the brand beside the entity; certificates name XP Client Academy as issuer', async () => {
     const brand = await import('@/lib/brand')
-    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Consulting')
+    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Academy')
     expect(brand.BRAND_LEGAL_ENTITY).toBe('XP CLIENT SUARL')
     expect(brand.CERTIFICATE_ISSUER_NAME).toBe('XP Client Academy')
     expect(read('components/layout/Footer.tsx')).toContain('© {year} {BRAND_LEGAL_NAME} — {BRAND_LEGAL_ENTITY}.')

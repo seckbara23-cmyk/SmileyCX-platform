@@ -4,10 +4,11 @@ import { PRIVACY } from '@/lib/legal/documents'
 
 export const metadata: Metadata = {
   title: 'Politique de confidentialité',
-  description: 'Politique de confidentialité de XP Client Academy, version 1.0.',
+  // Read from the text itself, so a version bump cannot leave the description behind.
+  description: `Politique de confidentialité de XP Client Academy, version ${PRIVACY.version}.`,
 }
 
-/** Privacy policy, version 1.0 (XP-LAUNCH-FINAL-11). Registration records acceptance of this version. */
+/** Privacy policy (XP-LAUNCH-FINAL-11). Registration records acceptance of the version shown. */
 export default function PrivacyPage() {
   return <LegalDocumentView doc={PRIVACY} href="/privacy" />
 }
