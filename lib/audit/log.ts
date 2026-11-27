@@ -89,6 +89,18 @@ export type AuditEventType =
   // A sweep that stops cannot report itself, so each finished run leaves this row, and
   // the admin page warns when the last one is too old. Counts only.
   | 'payment.reconciliation_sweep_finished'
+  // CX-RAPID-09 B2B — enterprise orders (071). Every transition is ALSO written
+  // by the database itself in enterprise_license_events; these say who asked.
+  | 'enterprise.order_created'
+  | 'enterprise.payment_link_created'
+  | 'enterprise.payment_verification_requested'
+  | 'enterprise.order_paid'
+  | 'enterprise.payment_refused'
+  | 'enterprise.import_previewed'
+  | 'enterprise.import_committed'
+  | 'enterprise.license_transferred'
+  | 'enterprise.license_transfer_refused'
+  | 'enterprise.licenses_expired'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'

@@ -396,7 +396,7 @@ describe('B2B-04 · access is opened for six months from attribution', () => {
   ])('refuses %s and consumes no seat', async (_l, dates, re) => {
     const r = await createOrder()
     await payOrder(String(r.id))
-    const [s, e] = (dates as (d: string) => (string | null)[])(await today())
+    const [s, e] = (dates as (_day: string) => (string | null)[])(await today())
     await refused(assign(String(r.id), ALICE, 'alice@example.test', C1, s, e), re)
     expect(await count(`select count(*)::int as n from public.enterprise_licenses where status = 'assigned'`)).toBe(0)
   })
