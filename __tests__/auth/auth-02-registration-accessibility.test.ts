@@ -362,7 +362,9 @@ describe('AUTH-02 · 7. scope guard: nothing unrelated moved', () => {
   it('no migration was added', () => {
     const migs = readdirSync(join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql'))
     // XP-PAYTECH-04 authored 063 (the payment state machine); it is admitted by name.
-    expect(migs).toHaveLength(64)
+    expect(migs).toHaveLength(65)  // XP-F2-01 authored 066 (voice training) and XP-PAYTECH-P7 authored 067 (commercial price audit), both admitted by name
+    expect(migs).toContain('066_voice_training_foundation.sql')
+    expect(migs).toContain('067_commercial_price_audit.sql')
     expect(migs).toContain('063_payment_state_machine.sql')
     // XP-PAYTECH-05 authored 064 (payment exceptions); it is admitted by name.
     expect(migs).toContain('064_payment_exceptions.sql')
@@ -382,6 +384,7 @@ describe('AUTH-02 · 7. scope guard: nothing unrelated moved', () => {
     // provider selection. 062 itself is still byte-identical (asserted above),
     // which is what "payment work stayed paused" was really protecting.
     expect(readdirSync(join(ROOT, 'lib/payments')).sort()).toEqual([
+      'checkout-audience.ts',   // XP-PAYTECH-P2: who may open a checkout (pilot or public)
       'paydunya-client.ts',
       'paydunya-config.ts',
       'payment-completion.ts',

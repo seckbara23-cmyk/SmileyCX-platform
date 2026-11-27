@@ -38,7 +38,6 @@ const CONTENT   = 'app/(public)/courses/content.ts'
 const CAT_PAGE  = 'app/(public)/courses/page.tsx'
 const CARD      = 'app/(public)/courses/_components/CourseCard.tsx'
 const DETAIL    = 'app/(public)/courses/[slug]/page.tsx'
-const PRICING   = 'app/(public)/courses/_components/PricingSection.tsx'
 const DEAD_CARD = 'components/courses/CourseCard.tsx'
 
 /** Comments blanked, so prose explaining a removal cannot trip a removal check. */
@@ -47,7 +46,7 @@ const strip = (s: string) =>
    .replace(/\/\*[\s\S]*?\*\//g, m => m.replace(/[^\n]/g, ' '))
    .replace(/\/\/[^\n]*/g, m => ' '.repeat(m.length))
 
-const PUBLIC_SURFACES = [CARD, DETAIL, CAT_PAGE, PRICING, CONTENT] as const
+const PUBLIC_SURFACES = [CARD, DETAIL, CAT_PAGE, CONTENT] as const
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('CAT-02 · 1. the query layer reads the pricing columns', () => {
@@ -208,9 +207,10 @@ describe('CAT-02 · 4. obsolete pilot and manual-access copy is gone', () => {
     }
   })
 
-  it('the subscription plans keep their legitimate "Sur devis"', () => {
-    // Enterprise pricing genuinely is quote-based — this is not pilot copy.
-    expect(read(PRICING)).toMatch(/Sur devis/)
+  it('no subscription plan is advertised: the platform sells courses and packs only', () => {
+    // P6: « 29 000 FCFA/mois » plans stood on /courses and were never sold (CGV art. 2, 3).
+    expect(existsSync(join(process.cwd(), 'app/(public)/courses/_components/PricingSection.tsx'))).toBe(false)
+    for (const f of PUBLIC_SURFACES) expect(strip(read(f)), f).not.toMatch(/monthlyPrice|\/mois|PRICING_PLANS/)
   })
 })
 
@@ -227,7 +227,8 @@ describe('CAT-02 · 5. the CTA cannot promise what the gate refuses', () => {
     // /checkout under PILOT_MODE redirects into /learn, which the gate then
     // refuses — the dead end CAT-01 found.
     // XP-PAYTECH-04: the server-side PayTech checkout availability, not a NEXT_PUBLIC flag.
-    expect(code).toMatch(/paidPurchaseAvailable\s*=\s*paytechCheckoutAvailability\(\)\.available && !isFree/)
+    // XP-PAYTECH-P2: asked for THIS visitor, so a pilot audience applies here too.
+    expect(code).toMatch(/paidPurchaseAvailable\s*=\s*paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
     expect(code).toMatch(/paidPurchaseAvailable[\s\S]{0,160}\/checkout\?course=/)
     expect(code).toMatch(/Inscription bient[oô]t disponible/)
   })
@@ -310,7 +311,9 @@ describe('CAT-02 · 6. SECURITY: presentation stayed presentation', () => {
   it('no migration was added and 062 is byte-identical', () => {
     const migs = readdirSync(join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql'))
     // XP-PAYTECH-04 authored 063 (the payment state machine); it is admitted by name.
-    expect(migs).toHaveLength(64)
+    expect(migs).toHaveLength(65)  // XP-F2-01 authored 066 (voice training) and XP-PAYTECH-P7 authored 067 (commercial price audit), both admitted by name
+    expect(migs).toContain('066_voice_training_foundation.sql')
+    expect(migs).toContain('067_commercial_price_audit.sql')
     expect(migs).toContain('063_payment_state_machine.sql')
     // XP-PAYTECH-05 authored 064 (payment exceptions); it is admitted by name.
     expect(migs).toContain('064_payment_exceptions.sql')

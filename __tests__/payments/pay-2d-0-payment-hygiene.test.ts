@@ -71,6 +71,7 @@ describe('PAY-2D-0 · 1. the obsolete stub is gone, and nothing reached for it',
     // provider selection.
     const files = readdirSync(join(ROOT, 'lib/payments')).sort()
     expect(files).toEqual([
+      'checkout-audience.ts',   // XP-PAYTECH-P2: who may open a checkout (pilot or public)
       'paydunya-client.ts',
       'paydunya-config.ts',
       'payment-completion.ts',
@@ -397,7 +398,9 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
   it('this slice added no migration, and 062 is untouched', () => {
     const migs = readdirSync(join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql'))
     // XP-PAYTECH-04 authored 063 (the payment state machine); it is admitted by name.
-    expect(migs).toHaveLength(64)
+    expect(migs).toHaveLength(65)  // XP-F2-01 authored 066 (voice training) and XP-PAYTECH-P7 authored 067 (commercial price audit), both admitted by name below
+    expect(migs).toContain('066_voice_training_foundation.sql')
+    expect(migs).toContain('067_commercial_price_audit.sql')
     expect(migs).toContain('063_payment_state_machine.sql')
     // XP-PAYTECH-05 authored 064 (payment exceptions); it is admitted by name.
     expect(migs).toContain('064_payment_exceptions.sql')
@@ -407,7 +410,7 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     expect(migs).toContain('066_voice_training_foundation.sql')
     expect(migs.filter(f => /^06[3-9]|^0[7-9]\d|^[1-9]\d\d/.test(f)
       && f !== '063_payment_state_machine.sql' && f !== '064_payment_exceptions.sql'
-      && f !== '065_commercial_offers.sql' && f !== '066_voice_training_foundation.sql'),
+      && f !== '065_commercial_offers.sql' && f !== '066_voice_training_foundation.sql' && f !== '067_commercial_price_audit.sql'),
       'a migration was added').toEqual([])
     // 062's byte identity, as released.
     const { createHash } = require('crypto') as typeof import('crypto')
@@ -427,7 +430,8 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     expect(page, 'checkout redirects into /learn again').not.toContain('redirect(`/learn/')
     // XP-PAYTECH-04 is that checkout rework. The gate is server-side and the
     // only control redirects to PayTech; the card-collecting selector is gone.
-    expect(page).toMatch(/if \(!paytechCheckoutAvailability\(\)\.available\)/)
+    // XP-PAYTECH-P2: asked for the session user, so a pilot audience applies here too.
+    expect(page).toMatch(/if \(!paytechCheckoutAvailabilityFor\(user\.id\)\.available\)/)
     const pageCode = page.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
     expect(pageCode, 'the NEXT_PUBLIC flag is read again').not.toMatch(/PAYMENTS_ENABLED/)
     expect(existsSync(join(ROOT, 'components/payment/PaymentMethodSelector.tsx'))).toBe(false)
