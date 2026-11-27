@@ -133,3 +133,8 @@ export function addMonthsUtc(date: Date, months: number): Date {
 export function isoDay(d: Date): string {
   return d.toISOString().slice(0, 10)
 }
+
+/** The last day of an order's period: `licenses_expire_at` is the instant it ends. */
+export function periodLastDay(licensesExpireAt: string): string {
+  return isoDay(new Date(new Date(licensesExpireAt).getTime() - 1))
+}

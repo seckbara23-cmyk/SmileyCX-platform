@@ -956,10 +956,11 @@ begin
   if v_start < v_today then
     raise exception 'enterprise_start_in_past' using errcode = '22023';
   end if;
-  if v_start > (v_order.licenses_expire_at at time zone 'UTC')::date then
+  v_starts  := case when v_start = v_today then now() else (v_start::timestamp at time zone 'UTC') end;
+  -- A seat starting after the period would be the extension the rules forbid.
+  if v_starts >= v_order.licenses_expire_at then
     raise exception 'enterprise_start_after_period' using errcode = '22023';
   end if;
-  v_starts  := case when v_start = v_today then now() else (v_start::timestamp at time zone 'UTC') end;
   v_expires := v_starts + interval '6 months';
   if p_end_date is not null then
     if p_end_date < v_start then

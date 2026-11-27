@@ -3,7 +3,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { createLogger } from '@/lib/logger'
 import { publicUrl } from '@/lib/brand'
 import { sendEnterpriseInvitationEmail, sendEnterpriseAccessEmail } from '@/lib/email'
-import { enterpriseErrorCode, enterpriseErrorMessage, isoDay } from '@/lib/enterprise'
+import { enterpriseErrorCode, enterpriseErrorMessage, isoDay, periodLastDay } from '@/lib/enterprise'
 import type { ImportContext } from '@/lib/enterprise/import-preview'
 
 /**
@@ -103,7 +103,7 @@ export async function loadImportContext(db: Db, order: OrderSummary, emails: str
   const end = new Date(order.licenses_expire_at)
   return {
     today: isoDay(now),
-    periodLastDay: isoDay(end),
+    periodLastDay: periodLastDay(order.licenses_expire_at),
     periodEnded: end.getTime() <= now.getTime(),
     catalogue,
     seatsLeft,
