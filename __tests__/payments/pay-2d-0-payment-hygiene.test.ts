@@ -349,8 +349,15 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     // receiver — it asks the provider, it is never told — and it authenticates
     // every call with CRON_SECRET in constant time. Both are pinned by name, so
     // a third payment-ish route still fails.
+    // CX-RAPID-09 (B2B) added the enterprise order IPN. It is pinned by name and
+    // held to the same verification as the reviewed IPN: the shared secret, then
+    // the HMAC built from OUR stored amount and reference, then the amount itself.
     expect(payment, `payment-ish routes: ${payment.join(', ')}`)
-      .toEqual(['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+      .toEqual(['app/api/payments/paytech/enterprise-ipn/route.ts', 'app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+    const enterpriseIpn = read('app/api/payments/paytech/enterprise-ipn/route.ts')
+    expect(enterpriseIpn).toMatch(/verifySharedSecretOnly\(/)
+    expect(enterpriseIpn).toMatch(/verifyPaytechIpn\(\{[\s\S]{0,200}expected:\s*\{\s*amount:\s*Number\(payment\.amount\)/)
+    expect(enterpriseIpn).toMatch(/ipn_amount_mismatch/)
     const sweep = read('app/api/payments/paytech/reconcile/route.ts')
     expect(sweep).toMatch(/CRON_SECRET/)
     expect(sweep).toMatch(/timingSafeEqual/)

@@ -50,7 +50,7 @@ export const BRAND_LEGAL_NAME = 'XP Client Academy'
 /**
  * CX-RAPID-09 (CER-02) — the organisation named on certificates, on screen, in
  * the PDF and on the verification page. The client's UAT: « XP Client
- * Academy », not « XP Client Consulting ».
+ * Academy », as on the rest of the site (CAT-06).
  */
 export const CERTIFICATE_ISSUER_NAME = BRAND_NAME
 

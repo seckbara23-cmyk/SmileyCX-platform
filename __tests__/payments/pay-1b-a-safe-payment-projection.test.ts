@@ -235,6 +235,13 @@ describe('PAY-1B(a) · every payment reader, and which client it uses', () => {
         // XP-PAYTECH-P7: the daily integrity check. Service-role, reads id and reference of
         // completed payments to find one with no recorded access; e-mails references only.
         'lib/catalogue/commercial-integrity.ts',
+        // CX-RAPID-09 PAI-07: orders per learner in the admin users list. Service-role,
+        // behind requirePlatformAdmin(); reads user_id and status only.
+        'app/(admin)/admin/users/page.tsx',
+        // CX-RAPID-09 ADM-02/PAI-07: one learner's orders and the acceptance recorded on
+        // each, for the admin customer record. Service-role; never selects the token, and
+        // the stored checkout URL is not displayed.
+        'lib/admin/customer-record.ts',
       ], `${r.file} is an unreviewed payment reader`).toContain(r.file)
     }
   })
