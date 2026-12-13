@@ -223,6 +223,9 @@ describe('XP-PAYTECH-P2 · the deploy gate', () => {
   const MAILER = { RESEND_API_KEY: 're_harness', EMAIL_FROM: 'noreply@xpclient-academy.com' }
   const PROD = { ...MAILER, VERCEL_ENV: 'production', PAYTECH_MODE: 'prod', PAYTECH_PROD_API_KEY: 'k',
     PAYTECH_PROD_API_SECRET: 's', CRON_SECRET: 'cron-harness-0123456789' }
+  // PayTech checkout is retired in production, so the audience rules are exercised
+  // where checkout may still be enabled: a test-mode, non-production deployment.
+  const SANDBOX = { VERCEL_ENV: 'preview', PAYTECH_MODE: 'test', PAYTECH_TEST_API_KEY: 'k', PAYTECH_TEST_API_SECRET: 's' }
   function gate(env: Record<string, string>) {
     const clean: Record<string, string> = {}
     for (const [k, v] of Object.entries(process.env)) {
@@ -250,7 +253,7 @@ describe('XP-PAYTECH-P2 · the deploy gate', () => {
   })
 
   it('pilot: refused with an empty, malformed, duplicated or six-id list; passes with one id and prints no id', () => {
-    const on = { ...PROD, PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_ALLOW_PRODUCTION: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'pilot' }
+    const on = { ...SANDBOX, PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'pilot' }
     expect(gate(on).code).toBe(1)
     for (const list of [`${A},`, 'nope', `${A},${A}`, ids(6).join(',')]) {
       expect(gate({ ...on, PAYTECH_PILOT_USER_IDS: list }).code, list).toBe(1)
@@ -270,7 +273,7 @@ describe('XP-PAYTECH-P2 · the deploy gate', () => {
   it('a bad list is refused even while checkout is off; public with a list is refused', () => {
     expect(gate({ ...PROD, PAYTECH_PILOT_USER_IDS: ids(6).join(',') }).code).toBe(1)
     expect(gate({ ...PROD, PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_PILOT_USER_IDS: A }).code).toBe(1)
-    expect(gate({ ...PROD, PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_ALLOW_PRODUCTION: 'true' }).out)
+    expect(gate({ ...SANDBOX, PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_CHECKOUT_ENABLED: 'true' }).out)
       .toMatch(/checkout enabled for the public/)
   })
 
@@ -293,9 +296,50 @@ describe('XP-PAYTECH-P2 · the deploy gate', () => {
         if (audience !== undefined) extra.PAYTECH_CHECKOUT_AUDIENCE = audience
         if (list !== undefined) extra.PAYTECH_PILOT_USER_IDS = list
         const runtimeOpen = checkoutAudienceConfig(extra).error === null
-        const g = gate({ ...PROD, PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_ALLOW_PRODUCTION: 'true', ...extra })
+        const g = gate({ ...SANDBOX, PAYTECH_CHECKOUT_ENABLED: 'true', ...extra })
         expect(g.code === 0, `audience=${audience} list=${list}`).toBe(runtimeOpen)
       }
     }
   }, 60_000)
+
+  // ── PayTech checkout is retired in production ──
+  describe('PayTech checkout is retired in production', () => {
+    const ON = { ...PROD, PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_ALLOW_PRODUCTION: 'true' }
+
+    it('refuses a production build that enables PayTech checkout, whatever the audience', () => {
+      for (const extra of [{}, { PAYTECH_CHECKOUT_AUDIENCE: 'public' },
+        { PAYTECH_CHECKOUT_AUDIENCE: 'pilot', PAYTECH_PILOT_USER_IDS: A }] as Record<string, string>[]) {
+        const g = gate({ ...ON, ...extra })
+        expect(g.code, JSON.stringify(extra)).toBe(1)
+        expect(g.out).toMatch(/PAYTECH_CHECKOUT_ENABLED='true' in production, but PayTech checkout is retired/)
+        expect(g.out).not.toContain(A)
+      }
+      // Whitespace does not get around it: the gate and the runtime trim alike.
+      expect(gate({ ...ON, PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_CHECKOUT_ENABLED: ' true ' }).code).toBe(1)
+    })
+
+    it('still deploys production with processing only, so payments already taken keep settling', () => {
+      for (const v of [undefined, '', 'false', '0', 'no']) {
+        const env: Record<string, string> = { ...PROD, PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_ALLOW_PRODUCTION: 'true' }
+        if (v !== undefined) env.PAYTECH_CHECKOUT_ENABLED = v
+        const g = gate(env)
+        expect(g.code, `PAYTECH_CHECKOUT_ENABLED=${v}`).toBe(0)
+        expect(g.out).not.toMatch(/checkout is retired/)
+        expect(g.out).toMatch(/mode='prod' for production, checkout disabled/)
+      }
+    })
+
+    it('at runtime the same configuration sells nothing but still settles', () => {
+      const env = { ...PROD, PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_ALLOW_PRODUCTION: 'true' }
+      expect(paytechCheckoutAvailability(env).available).toBe(false)
+      expect(paytechCheckoutAvailabilityFor(A, env).available).toBe(false)
+      expect(paytechProcessingAvailability(env).available).toBe(true)
+    })
+
+    it('a non-production test deployment may still enable checkout (the sandbox)', () => {
+      const g = gate({ ...SANDBOX, PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'public' })
+      expect(g.code, g.out).toBe(0)
+      expect(g.out).not.toMatch(/checkout is retired/)
+    })
+  })
 })
