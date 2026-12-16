@@ -45,9 +45,10 @@ afterEach(() => cleanup())
  * (lib/legal/versions.ts, VERSION HISTORY).
  */
 const DOCS: [string, LegalText, string, string][] = [
-  ['CGU', CGU, TERMS_VERSION, '1.1'],
-  ['CGV', CGV, SALES_TERMS_VERSION, '1.1'],
-  ['privacy', PRIVACY, PRIVACY_VERSION, '1.1'],
+  // CX-BICTORYS-02: CGU, CGV and privacy policy 1.2 name Bictorys as the payment processor.
+  ['CGU', CGU, TERMS_VERSION, '1.2'],
+  ['CGV', CGV, SALES_TERMS_VERSION, '1.2'],
+  ['privacy', PRIVACY, PRIVACY_VERSION, '1.2'],
   ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION, '1.1'],
 ]
 
@@ -109,7 +110,7 @@ describe('XP-LAUNCH-FINAL-11 · the four pages', () => {
     const { default: Page } = await import(`@/${mod}`)
     const html = renderToStaticMarkup(Page() as ReactElement)
     expect(html).toContain(title)
-    expect(html).toContain(`Version ${doc.version} — novembre 2026`)
+    expect(html).toContain(`Version ${doc.version} — ${doc.dated}`)
     for (const [, other] of PAGES) {
       if (other === href) continue
       expect(html).toContain(`href="${other}"`)
@@ -139,10 +140,11 @@ describe('XP-LAUNCH-FINAL-11 · the four pages', () => {
 
 describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
   it('accepts only all three boxes, exactly true, at the version on offer', () => {
-    expect(CHECKOUT_TERMS_VERSION).toBe('1.1+1.1')
+    expect(CHECKOUT_TERMS_VERSION).toBe('1.2+1.2')
     expect(checkCheckoutConsent(tickedCheckoutConsent())).toBe('accepted')
     // A page still showing the 1.0 texts is refused and asked to reload, never upgraded silently.
     expect(checkCheckoutConsent({ ...tickedCheckoutConsent(), version: '1.0+1.0' })).toBe('stale')
+    expect(checkCheckoutConsent({ ...tickedCheckoutConsent(), version: '1.1+1.1' })).toBe('stale')
     for (const bad of [null, undefined, 'yes', 1, {}, { ...tickedCheckoutConsent(), terms: false },
       { ...tickedCheckoutConsent(), immediateAccess: 'true' }, { ...tickedCheckoutConsent(), adultOrGuardian: undefined }]) {
       expect(checkCheckoutConsent(bad)).toBe('incomplete')
@@ -153,7 +155,7 @@ describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
   it('records the versions and the server time, never a browser\'s', () => {
     const at = new Date('2026-11-09T15:00:00.000Z')
     expect(checkoutConsentRecord(at)).toEqual({
-      cgu: '1.1', cgv: '1.1', acceptedAt: '2026-11-09T15:00:00.000Z',
+      cgu: '1.2', cgv: '1.2', acceptedAt: '2026-11-09T15:00:00.000Z',
       immediateAccessRequested: true, adultOrGuardianCertified: true,
     })
     const action = read('app/actions/paytech-checkout.ts')
@@ -177,11 +179,11 @@ describe('XP-LAUNCH-FINAL-11 · the three boxes at checkout', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('the wording: CGU and CGV 1.1 linked, immediate access WITHOUT giving up legal rights, 18 or a guardian', async () => {
+  it('the wording: CGU and CGV 1.2 linked, immediate access WITHOUT giving up legal rights, 18 or a guardian', async () => {
     await panel()
     expect(screen.getByRole('link', { name: /Conditions générales d’utilisation/ }).getAttribute('href')).toBe('/terms')
     expect(screen.getByRole('link', { name: /Conditions générales de vente/ }).getAttribute('href')).toBe('/cgv')
-    expect(screen.getByRole('checkbox', { name: /version 1\.1.*version 1\.1/ })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /version 1\.2.*version 1\.2/ })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /activation immédiate.*ne me prive pas des droits que me reconnaît la législation sénégalaise/ })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /18 ans ou plus, ou acheter en tant que parent ou représentant légal/ })).toBeTruthy()
   })

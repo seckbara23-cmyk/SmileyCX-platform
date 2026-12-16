@@ -45,17 +45,21 @@ describe('PAI-01 · the published texts name no card payment', () => {
       expect(legalTextPlain(doc)).not.toMatch(CARD_AS_METHOD)
     })
 
-  it('privacy policy art. 4: PayTech handles Wave and Orange Money', () => {
-    expect(row(PRIVACY, 'destinataires', 'PayTech')).toEqual(['PayTech', 'Paiement en ligne (Wave, Orange Money)'])
+  // CX-BICTORYS-02: Bictorys replaces PayTech as the payment processor (texts 1.2).
+  it('privacy policy art. 4: Bictorys handles Wave and Orange Money', () => {
+    expect(row(PRIVACY, 'destinataires', 'Bictorys')).toEqual(['Bictorys', 'Paiement en ligne (Wave, Orange Money)'])
+    expect(legalTextPlain(PRIVACY)).not.toMatch(/PayTech/)
   })
 
-  it('CGU art. 10: the PayTech row lists Wave and Orange Money only', () => {
-    expect(row(CGU, 'article-10', 'PayTech')).toEqual(['Paiement en ligne', 'PayTech', 'Traiter les paiements Wave et Orange Money'])
+  it('CGU art. 10: the Bictorys row lists Wave and Orange Money only', () => {
+    expect(row(CGU, 'article-10', 'Bictorys')).toEqual(['Paiement en ligne', 'Bictorys', 'Traiter les paiements Wave et Orange Money'])
+    expect(legalTextPlain(CGU)).not.toMatch(/PayTech/)
   })
 
   it('CGV art. 4 and 10.1: the methods shown at payment, and the B2B payment link, without card', () => {
     const cgv = legalTextPlain(CGV)
-    expect(cgv).toContain('avec les moyens affichés au moment du paiement (Wave ou Orange Money).')
+    expect(cgv).toContain('via notre prestataire de paiement Bictorys, avec les moyens affichés au moment du paiement (Wave ou Orange Money).')
+    expect(cgv).not.toMatch(/PayTech/)
     expect(cgv).toContain('par lien de paiement sécurisé (mobile money) via notre prestataire.')
   })
 
@@ -64,12 +68,12 @@ describe('PAI-01 · the published texts name no card payment', () => {
     expect(legalTextPlain(CGV)).toContain('XP ne conserve pas vos données de carte ou de compte de paiement')
   })
 
-  it('a changed text is a new version: CGU, CGV and privacy policy at 1.1, as recorded', () => {
+  it('a changed text is a new version: CGU, CGV and privacy policy at 1.2, as recorded', () => {
     for (const [doc, constant] of [[CGU, TERMS_VERSION], [CGV, SALES_TERMS_VERSION], [PRIVACY, PRIVACY_VERSION]] as const) {
-      expect(doc.version).toBe('1.1')
+      expect(doc.version).toBe('1.2')
       expect(constant).toBe(doc.version)
     }
-    expect(read('lib/legal/versions.ts')).toMatch(/VERSION HISTORY[\s\S]*1\.1 \(CGU, CGV, privacy policy\)[\s\S]*PAI-01/)
+    expect(read('lib/legal/versions.ts')).toMatch(/VERSION HISTORY[\s\S]*1\.2 \(CGU, CGV, privacy policy\)[\s\S]*Bictorys[\s\S]*1\.1 \(CGU, CGV, privacy policy\)[\s\S]*PAI-01/)
   })
 
   it('the legal pages describe themselves at the version they render', () => {
@@ -83,9 +87,11 @@ describe('PAI-01 · the published texts name no card payment', () => {
 
 describe('PAI-01 · the checkout and the course page', () => {
   it('one list of customer methods, without card, phrased in French', () => {
-    expect(CUSTOMER_PAYMENT_METHODS).toEqual(['Orange Money', 'Wave', 'Free Money'])
+    // CX-BICTORYS-02: Free Money is not offered by Bictorys in Senegal, so it is not promised.
+    expect(CUSTOMER_PAYMENT_METHODS).toEqual(['Orange Money', 'Wave'])
+    expect(CUSTOMER_PAYMENT_METHODS.join(' ')).not.toMatch(/Free/i)
     expect(CUSTOMER_PAYMENT_METHODS.join(' ')).not.toMatch(/carte|card/i)
-    expect(customerPaymentMethodsPhrase()).toBe('Orange Money, Wave ou Free Money')
+    expect(customerPaymentMethodsPhrase()).toBe('Orange Money ou Wave')
     expect(customerPaymentMethodsPhrase(['Wave'])).toBe('Wave')
     expect(customerPaymentMethodsPhrase(['Wave', 'Orange Money'])).toBe('Wave ou Orange Money')
   })
@@ -93,7 +99,8 @@ describe('PAI-01 · the checkout and the course page', () => {
   it('the PayTech button announces the real methods and no card', async () => {
     const { default: PaytechCheckoutButton } = await import('@/components/payment/PaytechCheckoutButton')
     const { container } = render(<PaytechCheckoutButton courseId="00000000-0000-4000-8000-0000000000c1" />)
-    expect(screen.getByText(/pour régler par Orange Money, Wave ou Free Money\./)).toBeTruthy()
+    expect(screen.getByText(/pour régler par Orange Money ou Wave\./)).toBeTruthy()
+    expect(container.textContent).not.toMatch(/Free Money/)
     expect(container.textContent).not.toMatch(CARD_AS_METHOD)
   })
 

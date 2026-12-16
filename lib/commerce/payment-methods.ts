@@ -13,7 +13,10 @@
  *
  * Dependency-free so client and server components can both import it.
  */
-export const CUSTOMER_PAYMENT_METHODS = ['Orange Money', 'Wave', 'Free Money'] as const
+// CX-BICTORYS-02: Free Money is not offered by Bictorys in Senegal (neither priced nor
+// listed), so it is no longer promised. « carte bancaire » is added only once Bictorys
+// confirms card payment for the merchant account.
+export const CUSTOMER_PAYMENT_METHODS = ['Orange Money', 'Wave'] as const
 
 /** « Orange Money, Wave ou Free Money » — the list as one French phrase. */
 export function customerPaymentMethodsPhrase(

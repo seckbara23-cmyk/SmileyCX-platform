@@ -47,8 +47,8 @@ export interface LegalText {
 
 export const CGU: LegalText = {
   title: 'Conditions générales d’utilisation (CGU)',
-  version: '1.1',
-  dated: 'novembre 2026',
+  version: '1.2',
+  dated: 'décembre 2026',
   intro: [],
   sections: [
     {
@@ -143,7 +143,7 @@ export const CGU: LegalText = {
             ['Hébergement du site', 'Vercel', 'Faire fonctionner le site'],
             ['Comptes, base de données, fichiers pédagogiques', 'Supabase', 'Conserver vos données, votre progression et les contenus'],
             ['E-mails de la plateforme', 'Resend', 'Envoyer les confirmations et messages'],
-            ['Paiement en ligne', 'PayTech', 'Traiter les paiements Wave et Orange Money'],
+            ['Paiement en ligne', 'Bictorys', 'Traiter les paiements Wave et Orange Money'],
             ['Entraînement vocal', 'ElevenLabs', 'Conduire la conversation avec le client simulé'],
             ['Évaluation par intelligence artificielle', 'Anthropic', 'Aider à évaluer certains exercices, selon les formations'],
           ],
@@ -181,8 +181,8 @@ export const CGU: LegalText = {
 
 export const CGV: LegalText = {
   title: 'Conditions générales de vente (CGV)',
-  version: '1.1',
-  dated: 'novembre 2026',
+  version: '1.2',
+  dated: 'décembre 2026',
   intro: [],
   sections: [
     {
@@ -236,7 +236,7 @@ export const CGV: LegalText = {
         { ol: [
           'Vous créez votre compte et vous choisissez une formation ou un pack.',
           'Vous cochez la case d’acceptation des CGU et des CGV, la case de demande d’accès immédiat (article 7.1) et la case de certification d’âge (article 9).',
-          'Vous payez en ligne via notre prestataire de paiement PayTech, avec les moyens affichés au moment du paiement (Wave ou Orange Money).',
+          'Vous payez en ligne via notre prestataire de paiement Bictorys, avec les moyens affichés au moment du paiement (Wave ou Orange Money).',
           'Votre commande est confirmée dès la validation du paiement. Vous recevez une confirmation par e-mail et l’accès à votre formation est activé automatiquement.',
         ] },
         { p: `XP ne conserve pas vos données de carte ou de compte de paiement : elles sont traitées par le prestataire de paiement. Le paiement est exigible en totalité au moment de la commande. XP n’ajoute aucun frais au prix affiché. Vous pouvez demander une facture ou un reçu à ${CONTACT_EMAIL}.` },
@@ -383,8 +383,8 @@ export const CGV: LegalText = {
 
 export const PRIVACY: LegalText = {
   title: 'Politique de confidentialité',
-  version: '1.1',
-  dated: 'novembre 2026',
+  version: '1.2',
+  dated: 'décembre 2026',
   intro: [
     { p: '**En bref :** *Nous collectons le minimum de données pour vous donner accès à vos formations, vous délivrer vos certificats et vous aider en cas de problème. Nous ne vendons pas vos données. Vous pouvez à tout moment demander à les consulter, les corriger ou les supprimer.*' },
   ],
@@ -440,7 +440,7 @@ export const PRIVACY: LegalText = {
             ['Vercel', 'Hébergement du site'],
             ['Supabase', 'Comptes, authentification, base de données (progression, résultats) et stockage protégé des vidéos, documents et fichiers pédagogiques'],
             ['Resend', 'Envoi des e-mails de confirmation et de support'],
-            ['PayTech', 'Paiement en ligne (Wave, Orange Money)'],
+            ['Bictorys', 'Paiement en ligne (Wave, Orange Money)'],
             ['ElevenLabs', 'Conversation vocale de l’entraînement vocal'],
             ['Anthropic', 'Aide à l’évaluation de certains exercices, selon les formations'],
           ],
