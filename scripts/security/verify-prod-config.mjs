@@ -466,6 +466,123 @@ if (existsSync('.env.local')) {
   }
 }
 
+// ── CX-BICTORYS-02: Bictorys configuration ──────────────────────────────────
+//
+// Bictorys is the provider of every NEW payment. The same separation as PayTech,
+// checked before anything is built, reading names and presence only, never a value:
+//
+//   production  (VERCEL_ENV=production):
+//     * BICTORYS_MODE, when set, is 'live'; no BICTORYS_TEST_* credential exists;
+//     * no BICTORYS_CALLBACK_BASE_URL — the browser returns to the canonical domain;
+//     * CRON_SECRET is set whenever Bictorys is configured (the sweep settles
+//       what a lost notification left in flight).
+//   everywhere else:
+//     * BICTORYS_MODE is never 'live'; no BICTORYS_LIVE_* credential exists;
+//       BICTORYS_ALLOW_PRODUCTION is not 'true';
+//     * a BICTORYS_CALLBACK_BASE_URL pin is absolute HTTPS and not the production domain.
+//   always:
+//     * no NEXT_PUBLIC_ variable names Bictorys;
+//     * the selected mode has its three credentials, and a webhook secret of at
+//       least 24 characters;
+//     * BICTORYS_CHECKOUT_ENABLED=true only with a mode set and a usable
+//       BICTORYS_CHECKOUT_AUDIENCE ('pilot' with 1 to 5 ids, or 'public' with none);
+//     * BICTORYS_PAYMENT_METHODS, when set, names only wave, orange_money and card.
+//       Free Money is refused: Bictorys neither prices nor lists it for Senegal.
+{
+  const env = process.env
+  const isProduction = (env.VERCEL_ENV ?? '').trim() === 'production'
+  const present = name => typeof env[name] === 'string' && env[name].trim().length > 0
+  const nameFor = (mode, suffix) => `BICTORYS_${mode.toUpperCase()}_${suffix}`
+  const SUFFIXES = ['PUBLIC_KEY', 'SECRET_KEY', 'WEBHOOK_SECRET']
+  const PRODUCTION_HOSTS = ['www.xpclient-academy.com', 'xpclient-academy.com']
+  const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
+
+  const failures = []
+  const mode = typeof env.BICTORYS_MODE === 'string' ? env.BICTORYS_MODE.trim() : ''
+  const configured = mode.length > 0
+
+  const publicLeaks = Object.keys(env).filter(k => k.startsWith('NEXT_PUBLIC_') && /BICTORYS/i.test(k))
+  if (publicLeaks.length > 0) {
+    failures.push(`Bictorys variables exposed to the browser: ${publicLeaks.join(', ')}. Rename them and rotate the credential.`)
+  }
+  if (configured && !['test', 'live'].includes(mode)) {
+    failures.push("BICTORYS_MODE must be exactly 'test' or 'live'. There is no default.")
+  }
+  if (configured && ['test', 'live'].includes(mode)) {
+    const missing = SUFFIXES.map(s => nameFor(mode, s)).filter(n => !present(n))
+    if (missing.length > 0) {
+      failures.push(`BICTORYS_MODE='${mode}' but ${missing.length} of 3 credentials for that mode are missing: ${missing.join(', ')}.`)
+    } else if (env[nameFor(mode, 'WEBHOOK_SECRET')].trim().length < 24) {
+      failures.push(`${nameFor(mode, 'WEBHOOK_SECRET')} is shorter than 24 characters.`)
+    }
+  }
+
+  if (isProduction) {
+    if (configured && mode !== 'live') failures.push("This is production and BICTORYS_MODE is not 'live'.")
+    const testKeys = SUFFIXES.map(s => nameFor('test', s)).filter(present)
+    if (testKeys.length > 0) failures.push(`Test Bictorys credentials are present in production: ${testKeys.join(', ')}. Remove them.`)
+    if (present('BICTORYS_CALLBACK_BASE_URL')) failures.push('BICTORYS_CALLBACK_BASE_URL is set in production. It is for non-production deployments only.')
+    if (configured && !present('CRON_SECRET')) {
+      failures.push('Bictorys is configured in production but CRON_SECRET is not set: nothing would settle a payment whose notification is lost.')
+    }
+  } else {
+    if (mode === 'live') failures.push("BICTORYS_MODE='live' outside production: a real sale from an unreviewed deployment.")
+    const liveKeys = SUFFIXES.map(s => nameFor('live', s)).filter(present)
+    if (liveKeys.length > 0) failures.push(`Live Bictorys credentials are present outside production: ${liveKeys.join(', ')}. Remove them.`)
+    if ((env.BICTORYS_ALLOW_PRODUCTION ?? '').trim() === 'true') {
+      failures.push("BICTORYS_ALLOW_PRODUCTION='true' outside production. That approval belongs to production alone.")
+    }
+    if (present('BICTORYS_CALLBACK_BASE_URL')) {
+      let u = null
+      try { u = new URL(env.BICTORYS_CALLBACK_BASE_URL.trim()) } catch { /* reported below */ }
+      if (!u || u.protocol !== 'https:') failures.push('BICTORYS_CALLBACK_BASE_URL must be an absolute https:// URL.')
+      else if (PRODUCTION_HOSTS.includes(u.hostname)) failures.push('BICTORYS_CALLBACK_BASE_URL points at the production domain from a non-production deployment.')
+    }
+  }
+
+  const checkoutEnabled = (env.BICTORYS_CHECKOUT_ENABLED ?? '').trim() === 'true'
+  if (checkoutEnabled && !configured) failures.push("BICTORYS_CHECKOUT_ENABLED='true' but BICTORYS_MODE is not set.")
+  const audience = (env.BICTORYS_CHECKOUT_AUDIENCE ?? '').trim()
+  let pilotCount = 0
+  let pilotValid = true
+  if (present('BICTORYS_PILOT_USER_IDS')) {
+    const parts = env.BICTORYS_PILOT_USER_IDS.split(',').map(p => p.trim().toLowerCase())
+    if (parts.some(p => p.length === 0) || parts.some(p => !UUID.test(p)) || new Set(parts).size !== parts.length || parts.length > 5) {
+      failures.push('BICTORYS_PILOT_USER_IDS must list 1 to 5 distinct user ids.'); pilotValid = false
+    } else {
+      pilotCount = parts.length
+    }
+  }
+  if (audience.length > 0 && !['pilot', 'public'].includes(audience)) failures.push("BICTORYS_CHECKOUT_AUDIENCE must be exactly 'pilot' or 'public'.")
+  if (audience === 'public' && present('BICTORYS_PILOT_USER_IDS')) failures.push("BICTORYS_CHECKOUT_AUDIENCE='public' while BICTORYS_PILOT_USER_IDS is still set.")
+  if (checkoutEnabled && audience.length === 0) failures.push("BICTORYS_CHECKOUT_ENABLED='true' but BICTORYS_CHECKOUT_AUDIENCE is not set. There is no default.")
+  if (checkoutEnabled && audience === 'pilot' && pilotValid && pilotCount === 0) failures.push("BICTORYS_CHECKOUT_AUDIENCE='pilot' but BICTORYS_PILOT_USER_IDS names nobody.")
+
+  if (present('BICTORYS_PAYMENT_METHODS')) {
+    const methods = env.BICTORYS_PAYMENT_METHODS.split(',').map(p => p.trim().toLowerCase())
+    if (methods.some(m => /free/.test(m))) {
+      failures.push('BICTORYS_PAYMENT_METHODS names Free Money, which Bictorys neither prices nor lists for Senegal.')
+    } else if (methods.some(m => !['wave', 'orange_money', 'card'].includes(m)) || new Set(methods).size !== methods.length) {
+      failures.push('BICTORYS_PAYMENT_METHODS may only list wave, orange_money and card, each once.')
+    }
+  }
+
+  if (failures.length > 0) {
+    console.error('\n✗ [BICTORYS_CONFIG] DEPLOYMENT BLOCKED\n')
+    for (const f of failures) console.error(`  • ${f}\n`)
+    console.error('  Reference: CX-BICTORYS-02. No Bictorys value is ever printed by this gate.\n')
+    process.exit(1)
+  }
+  if (!configured) {
+    process.stdout.write('• Bictorys not configured (BICTORYS_MODE unset) — no online payment can be taken.\n')
+  } else {
+    process.stdout.write(
+      `✓ Bictorys configuration verified: mode='${mode}' for ${isProduction ? 'production' : 'a non-production deployment'}, ` +
+      `checkout ${!checkoutEnabled ? 'disabled' : audience === 'pilot' ? `enabled for the pilot (${pilotCount} user${pilotCount === 1 ? '' : 's'})` : 'enabled for the public'}.\n`,
+    )
+  }
+}
+
 const url     = process.env.NEXT_PUBLIC_SUPABASE_URL
 const anonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY
 

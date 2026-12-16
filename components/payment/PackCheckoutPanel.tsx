@@ -1,7 +1,7 @@
 'use client'
 import { useState } from 'react'
 import { AlertTriangle } from 'lucide-react'
-import PaytechCheckoutButton, { type PaytechResumeNotice } from '@/components/payment/PaytechCheckoutButton'
+import CheckoutButton, { type ResumeNotice } from '@/components/payment/CheckoutButton'
 import CheckoutConsents from '@/components/payment/CheckoutConsents'
 import type { CheckoutConsent } from '@/lib/legal/checkout-consent'
 
@@ -24,10 +24,13 @@ export default function PackCheckoutPanel({
   packCode,
   ownedCourses,
   resume = null,
+  methods = [],
 }: {
   packCode: string
   ownedCourses: { id: string; title: string }[]
-  resume?: PaytechResumeNotice | null
+  resume?: ResumeNotice | null
+  /** Labels of the payment methods confirmed for the merchant account. */
+  methods?: readonly string[]
 }) {
   const [acknowledged, setAcknowledged] = useState(false)
   const [consent, setConsent] = useState<CheckoutConsent | null>(null)
@@ -62,12 +65,13 @@ export default function PackCheckoutPanel({
         </div>
       )}
       <CheckoutConsents scope="pack" onChange={setConsent} />
-      <PaytechCheckoutButton
+      <CheckoutButton
         packCode={packCode}
         acknowledgedCourseIds={mustAcknowledge && acknowledged ? ownedCourses.map(c => c.id) : []}
         consent={consent}
         blocked={(mustAcknowledge && !acknowledged) || consent === null}
         resume={resume}
+        methods={methods}
       />
     </div>
   )

@@ -235,6 +235,12 @@ describe('PAY-1B(a) · every payment reader, and which client it uses', () => {
         // XP-PAYTECH-P7: the daily integrity check. Service-role, reads id and reference of
         // completed payments to find one with no recorded access; e-mails references only.
         'lib/catalogue/commercial-integrity.ts',
+        // CX-BICTORYS-02: the Bictorys checkout action (the same reads as paytech-checkout.ts),
+        // the Bictorys notification handler (one row by reference, PAYMENT_COLUMNS), and the
+        // provider-neutral reconciliation core the PayTech adapter now delegates its row load to.
+        'app/actions/bictorys-checkout.ts',
+        'app/api/payments/bictorys/webhook/route.ts',
+        'lib/payments/reconcile-core.ts',
       ], `${r.file} is an unreviewed payment reader`).toContain(r.file)
     }
   })

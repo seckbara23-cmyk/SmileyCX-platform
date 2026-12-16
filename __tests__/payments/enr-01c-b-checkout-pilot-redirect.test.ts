@@ -149,12 +149,23 @@ async function visit(courseId?: string): Promise<Outcome> {
 
 const ORIGINAL_ENV = { ...process.env }
 
+/**
+ * CX-BICTORYS-02: the server-side checkout switch the page asks is now Bictorys'
+ * (the provider of new payments). A usable test-mode configuration on a preview.
+ */
+const PAYMENTS_ON = {
+  BICTORYS_CHECKOUT_ENABLED: 'true', BICTORYS_CHECKOUT_AUDIENCE: 'public', BICTORYS_MODE: 'test',
+  BICTORYS_TEST_PUBLIC_KEY: 'pk_test_fixture', BICTORYS_TEST_SECRET_KEY: 'sk_test_fixture',
+  BICTORYS_TEST_WEBHOOK_SECRET: 'whsec_test_fixture_0123456789', VERCEL_ENV: 'preview',
+}
+
 beforeEach(() => {
   vi.resetModules()
   fixture = {}
   touched = []
   mutations = []
   for (const k of ['PAYTECH_CHECKOUT_ENABLED', 'PAYTECH_CHECKOUT_AUDIENCE', 'PAYTECH_PILOT_USER_IDS', 'PAYTECH_MODE', 'PAYTECH_TEST_API_KEY', 'PAYTECH_TEST_API_SECRET', 'VERCEL_ENV']) delete process.env[k]
+  for (const k of Object.keys(process.env)) if (k.startsWith('BICTORYS_')) delete process.env[k]
 })
 afterEach(() => { process.env = { ...ORIGINAL_ENV } })
 
@@ -316,7 +327,7 @@ describe('ENR-01C-b · 4. prices stay database-derived', () => {
 
   it('payments ON still reaches the real payment UI', async () => {
     setMode('public')
-    Object.assign(process.env, { PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_MODE: 'test', PAYTECH_TEST_API_KEY: 'k_test', PAYTECH_TEST_API_SECRET: 's_test', VERCEL_ENV: 'preview' })  // XP-PAYTECH-04: the server-side PayTech checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED
+    Object.assign(process.env, PAYMENTS_ON)  // XP-PAYTECH-04: a server-side checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED (Bictorys since CX-BICTORYS-02)
     fixture = { course: PAID, modules: SYLLABUS, ...LEARNERS.unentitled }
     const r = await visit(PAID.id)
     if (r.kind !== 'render') throw new Error('expected a render')
@@ -325,7 +336,7 @@ describe('ENR-01C-b · 4. prices stay database-derived', () => {
 
   it('payments ON does not let an entitled learner pay twice', async () => {
     setMode('public')
-    Object.assign(process.env, { PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_MODE: 'test', PAYTECH_TEST_API_KEY: 'k_test', PAYTECH_TEST_API_SECRET: 's_test', VERCEL_ENV: 'preview' })  // XP-PAYTECH-04: the server-side PayTech checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED
+    Object.assign(process.env, PAYMENTS_ON)  // XP-PAYTECH-04: a server-side checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED (Bictorys since CX-BICTORYS-02)
     fixture = { course: PAID, modules: SYLLABUS, ...LEARNERS.entitled }
     expect(await visit(PAID.id)).toEqual({ kind: 'redirect', url: `/courses/${PAID.slug}` })
   })

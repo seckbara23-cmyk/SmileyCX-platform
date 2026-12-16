@@ -71,6 +71,7 @@ describe('PAY-2D-0 · 1. the obsolete stub is gone, and nothing reached for it',
     // provider selection.
     const files = readdirSync(join(ROOT, 'lib/payments')).sort()
     expect(files).toEqual([
+      'bictorys',               // CX-BICTORYS-02: the Bictorys provider (config, transport, contract, webhook)
       'checkout-audience.ts',   // XP-PAYTECH-P2: who may open a checkout (pilot or public)
       'paydunya-client.ts',
       'paydunya-config.ts',
@@ -86,6 +87,7 @@ describe('PAY-2D-0 · 1. the obsolete stub is gone, and nothing reached for it',
       'paytech-settlement-contract.ts',
       'providers.ts',
       'purchase-eligibility.ts',
+      'reconcile-core.ts',      // CX-BICTORYS-02: the provider-neutral reconciliation procedure
     ])
   })
 
@@ -350,7 +352,9 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     // every call with CRON_SECRET in constant time. Both are pinned by name, so
     // a third payment-ish route still fails.
     expect(payment, `payment-ish routes: ${payment.join(', ')}`)
-      .toEqual(['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+      // CX-BICTORYS-02: the Bictorys notification, authenticated before any read and settled
+      // only from the Bictorys API, is the one reviewed addition.
+      .toEqual(['app/api/payments/bictorys/webhook/route.ts', 'app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
     const sweep = read('app/api/payments/paytech/reconcile/route.ts')
     expect(sweep).toMatch(/CRON_SECRET/)
     expect(sweep).toMatch(/timingSafeEqual/)
@@ -428,13 +432,19 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     // XP-PAYTECH-04 is that checkout rework. The gate is server-side and the
     // only control redirects to PayTech; the card-collecting selector is gone.
     // XP-PAYTECH-P2: asked for the session user, so a pilot audience applies here too.
-    expect(page).toMatch(/if \(!paytechCheckoutAvailabilityFor\(user\.id\)\.available\)/)
+    // CX-BICTORYS-02: the same per-user gate, now for Bictorys (the provider of new payments).
+    expect(page).toMatch(/if \(!bictorysCheckoutAvailabilityFor\(user\.id\)\.available\)/)
     const pageCode = page.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
     expect(pageCode, 'the NEXT_PUBLIC flag is read again').not.toMatch(/PAYMENTS_ENABLED/)
     expect(existsSync(join(ROOT, 'components/payment/PaymentMethodSelector.tsx'))).toBe(false)
     const button = read('components/payment/PaytechCheckoutButton.tsx')
     expect(button).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
     expect(button, 'the button started talking to PayDunya')
+      .not.toMatch(/app\.paydunya\.com|response_text|invoice_url/)
+    // CX-BICTORYS-02: the button the checkout panels now render; same rules.
+    const current = read('components/payment/CheckoutButton.tsx')
+    expect(current).toMatch(/startCheckout\(\{ courseId: courseId \?\? '', consent \}\)/)
+    expect(current, 'the button started talking to PayDunya')
       .not.toMatch(/app\.paydunya\.com|response_text|invoice_url/)
   })
 })
