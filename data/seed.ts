@@ -399,8 +399,9 @@ export const COURSE_COPY = {
   free_preview_cta:  'Voir la leçon gratuite',
   hero_tagline:      'Formez-vous à l\'expérience client et transformez votre entreprise',
   hero_sub:
-    'Des formations en ligne certifiantes pour individus et entreprises. ' +
-    'Payez avec Orange Money, Wave ou carte bancaire.',
+    // PAI-01 / CON-13: no card (PayTech does not offer it) and no « certifiantes ».
+    'Des formations en ligne pour individus et entreprises. ' +
+    'Payez avec Orange Money, Wave ou Free Money.',
   stats: {
     companies:   '200+ entreprises',
     improvement: '+35 % satisfaction',

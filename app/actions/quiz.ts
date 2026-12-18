@@ -11,6 +11,7 @@ import {
   countAttempts,
   FINAL_EXAM_MAX_ATTEMPTS,
 } from '@/lib/learn/assessment'
+import { grantedExamAttempts } from '@/lib/learn/attempt-grants'
 
 const log = createLogger('actions/quiz')
 
@@ -154,16 +155,27 @@ export async function submitQuizAnswers(input: {
   const userId = access.userId
 
   // ── 3. Attempt budget, final exams only ─────────────────────────────────
+  //
+  // CX-RAPID-09 QUI-14: the budget is the ratified three PLUS what an
+  // administrator granted this learner for this exam (migration 072). A grant
+  // only raises the ceiling; attempts and scores are never deleted. A failed
+  // grant read refuses, exactly like a failed count: nobody gets an attempt
+  // the database cannot vouch for.
   let attemptsUsed = 0
+  let attemptsAllowed = FINAL_EXAM_MAX_ATTEMPTS
   if (isFinalExam) {
     const used = await countAttempts(userId, quizId)
     if (used === null) return { error: 'Service indisponible.' }
     attemptsUsed = used
 
-    if (used >= FINAL_EXAM_MAX_ATTEMPTS) {
-      log.warn({ userId, quizId, used }, 'final exam attempt budget exhausted')
+    const granted = await grantedExamAttempts(userId, quizId)
+    if (granted === null) return { error: 'Service indisponible.' }
+    attemptsAllowed = FINAL_EXAM_MAX_ATTEMPTS + granted
+
+    if (used >= attemptsAllowed) {
+      log.warn({ userId, quizId, used, allowed: attemptsAllowed }, 'final exam attempt budget exhausted')
       return {
-        error: `Vous avez utilisé vos ${FINAL_EXAM_MAX_ATTEMPTS} tentatives pour cet examen. Contactez-nous pour toute question.`,
+        error: `Vous avez utilisé vos ${attemptsAllowed} tentatives pour cet examen. Contactez-nous pour toute question.`,
         attemptsUsed: used,
         attemptsRemaining: 0,
       }
@@ -282,7 +294,7 @@ export async function submitQuizAnswers(input: {
       correctCount,
       totalQuestions,
       attemptsUsed:       used,
-      attemptsRemaining:  Math.max(0, FINAL_EXAM_MAX_ATTEMPTS - used),
+      attemptsRemaining:  Math.max(0, attemptsAllowed - used),
       restrictedFeedback: true,
     }
   }

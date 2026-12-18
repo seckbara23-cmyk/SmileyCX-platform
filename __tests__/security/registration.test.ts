@@ -143,10 +143,12 @@ describe('F-1 — client-side self-registration is impossible', () => {
       .map(f => f.path.replace(ROOT, '').replace(/\\/g, '/').replace(/\\/g, '/'))
       .sort()
 
-    // Exactly two, both known and both server actions.
-    expect(offenders).toHaveLength(2)
+    // Exactly three, all known. Two are server actions; the third (CX-RAPID-09
+    // B2B) is a server-only library called only by the enterprise admin actions.
+    expect(offenders).toHaveLength(3)
     expect(offenders.join('\n')).toContain('/admin/users/new/actions.ts')
     expect(offenders.join('\n')).toContain('/app/actions/auth.ts')
+    expect(offenders.join('\n')).toContain('/lib/enterprise/server.ts')
 
     for (const rel of ['app/(admin)/admin/users/new/actions.ts', 'app/actions/auth.ts']) {
       const src = raw(rel)
@@ -154,6 +156,16 @@ describe('F-1 — client-side self-registration is impossible', () => {
       expect(src, `${rel} must rate limit`).toMatch(/rateLimitDb\(/)
       expect(src, `${rel} must audit`).toMatch(/logAuditEvent\(/)
     }
+
+    // The enterprise path: a server-only library, reached only through admin
+    // actions that authorize, rate limit per acting administrator and audit.
+    expect(raw('lib/enterprise/server.ts')).toMatch(/^import 'server-only'/m)
+    const actions = raw('app/actions/enterprise.ts')
+    expect(actions).toMatch(/^'use server'/m)
+    expect(actions).toMatch(/requirePlatformAdmin\(\)/)
+    expect(actions).toMatch(/logAuditEvent\(/)
+    expect(actions).toMatch(/rateLimitDb\(`enterprise-import:/)
+    expect(actions).toMatch(/rateLimitDb\(`enterprise-transfer:/)
   })
 
   it('public registration is validated, rate limited, audited and CAPTCHA-seamed', () => {

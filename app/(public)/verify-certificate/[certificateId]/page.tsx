@@ -172,7 +172,13 @@ export default async function VerifyCertificatePage({ params }: Props) {
           </div>
         )}
 
-        <p className="text-center text-xs text-cx-gray mt-6">
+        {/* CX-RAPID-09 (CER-04): the number field lives beside the QR link. */}
+        <p className="text-center text-xs mt-6">
+          <Link href="/verify-certificate" className="text-primary font-semibold hover:underline">
+            Vérifier un certificat par son numéro
+          </Link>
+        </p>
+        <p className="text-center text-xs text-cx-gray mt-2">
           XP Client Academy · Formation professionnelle en expérience client
         </p>
       </div>

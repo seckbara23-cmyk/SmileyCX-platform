@@ -32,7 +32,7 @@ function ForgotPasswordForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.includes('@')) { setError('Veuillez entrer un email valide.'); return }
+    if (!email.includes('@')) { setError('Veuillez saisir une adresse e-mail valide.'); return }
 
     setError('')
     setLoading(true)

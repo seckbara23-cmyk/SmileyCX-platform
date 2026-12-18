@@ -43,6 +43,7 @@
  * interleave at STATEMENT granularity).
  */
 import { tickedCheckoutConsent } from '@/lib/legal/checkout-consent'
+import { SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -98,6 +99,11 @@ const H = vi.hoisted(() => ({
   /** XP-LAUNCH-FINAL-11: the learner's purchase confirmations. */
   confirmations: [] as { to: string; data: Record<string, unknown> }[],
   confirmationMode: 'ok' as 'ok' | 'fail',
+  /** CX-RAPID-09: the academy mailbox's sale notices. */
+  managerNotices: [] as { to: string; data: Record<string, unknown> }[],
+  managerMode: 'ok' as 'ok' | 'fail',
+  /** Only the CX-RAPID-09 engine runs the real notifier. */
+  realManagerNotices: false,
   contract: null as null | Record<string, unknown>,
 }))
 
@@ -109,6 +115,17 @@ vi.mock('@/lib/supabase/server', () => ({ createClient: async () => H.makeClient
 vi.mock('@/lib/catalogue/commercial-integrity', () => ({
   checkCommercialIntegrity: async () => ({ priceChanges: 0, priceChangesOutsideApp: 0, accessLinkMissing: 0, alertsSent: 0 }),
 }))
+// CX-RAPID-09: the manager's sale notices add queries to every completion and closure. The
+// main engine sits at PGlite's memory limit, so the real notifier runs only in its own
+// engine (the CX-RAPID-09 describe at the end), as the integrity check above does.
+vi.mock('@/lib/notifications/manager', async (importOriginal) => {
+  const orig = await importOriginal<typeof import('@/lib/notifications/manager')>()
+  return {
+    ...orig,
+    notifyManagerOfPayment: (...args: Parameters<typeof orig.notifyManagerOfPayment>) =>
+      H.realManagerNotices ? orig.notifyManagerOfPayment(...args) : Promise.resolve('sent' as const),
+  }
+})
 vi.mock('@/lib/logger', () => {
   const make = (module: string) => {
     const rec = (level: string) => (...args: unknown[]) => { H.logs.push({ level, module, args }) }
@@ -139,6 +156,12 @@ vi.mock('@/lib/email', () => ({
   sendPaymentConfirmationEmail: async (to: string, data: Record<string, unknown>) => {
     H.confirmations.push({ to, data })
     return H.confirmationMode === 'fail' ? { success: false, error: 'simulated' } : { success: true }
+  },
+  sendManagerPaymentNotification: async (to: string, data: Record<string, unknown>) => {
+    H.managerNotices.push({ to, data })
+    return H.managerMode === 'fail'
+      ? { accepted: false, code: 'provider_validation_error' }
+      : { accepted: true, messageId: `msg_manager_${H.managerNotices.length}` }
   },
 }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'user-agent': 'harness' }) }))
@@ -738,6 +761,7 @@ async function resetWorld() {
   H.user = null; H.logs = []; H.rpcFault = null; H.contract = FIXTURE_CONTRACT
   H.rpcFaultFor = null; H.denyAdmin = false; H.emails = []; H.emailMode = 'ok'; H.emailDuring = null
   H.confirmations = []; H.confirmationMode = 'ok'
+  H.managerNotices = []; H.managerMode = 'ok'
   P.next = 0; P.requests = []; P.statusCalls = []; P.refs = new Map(); P.status = new Map(); P.during = null; P.duringStatus = null
 
   vi.stubGlobal('fetch', vi.fn(async (url: unknown, init?: RequestInit) => {
@@ -10256,11 +10280,13 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
         expect((await asSuper(`select count(*)::int as n from public.payments where user_id = $1`, [L1]))[0].n).toBe(0)
       })
 
-      it('a course order records CGU 1.0 and CGV 1.0, the two requests, and the SERVER time of acceptance', async () => {
+      // The numbers themselves are pinned in xp-launch-final-11-legal-checkout; here
+      // the order must carry whatever version the checkout currently offers.
+      it('a course order records the current CGU and CGV versions, the two requests, and the SERVER time of acceptance', async () => {
         const token = await startAndToken(user(L1), ids['C1-F1'])
         const { legal, recent } = await legalOf(token)
         expect(legal).toEqual({
-          cgu: '1.0', cgv: '1.0', acceptedAt: expect.any(String),
+          cgu: TERMS_VERSION, cgv: SALES_TERMS_VERSION, acceptedAt: expect.any(String),
           immediateAccessRequested: true, adultOrGuardianCertified: true,
         })
         expect(recent).toBe(true)
@@ -10269,7 +10295,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       it('a pack order records them too, beside the pack it bought', async () => {
         const token = await packToken(user(L1), 'PACK-MANAGER')
         const { legal } = await legalOf(token)
-        expect(legal).toMatchObject({ cgu: '1.0', cgv: '1.0', immediateAccessRequested: true, adultOrGuardianCertified: true })
+        expect(legal).toMatchObject({ cgu: TERMS_VERSION, cgv: SALES_TERMS_VERSION, immediateAccessRequested: true, adultOrGuardianCertified: true })
         const row = await rowFor(token)
         expect((await asSuper(`select metadata -> 'pack' ->> 'code' as code from public.payments where id = $1`, [row.id]))[0].code).toBe('PACK-MANAGER')
       })
@@ -10283,7 +10309,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
         const row = await rowFor(token)
         const title = (await asSuper(`select title from public.courses where id = $1`, [ids['C1-F1']]))[0].title
         expect(mail.to).toBe('l1@example.test')
-        expect(mail.data).toMatchObject({ productTitle: title, packCourses: [], reference: row.reference, acceptedTerms: 'CGU 1.0 et CGV 1.0' })
+        expect(mail.data).toMatchObject({ productTitle: title, packCourses: [], reference: row.reference, acceptedTerms: `CGU ${TERMS_VERSION} et CGV ${SALES_TERMS_VERSION}` })
         expect(String(mail.data.amount).replace(/\D/g, '')).toBe('9900')
         expect(mail.data.accessEndsOn).toMatch(/\d{4}$/)
         expect(String(mail.data.dashboardUrl)).toMatch(/\/dashboard$/)
@@ -10527,5 +10553,87 @@ describe('XP-PAYTECH-P2 — a pilot audience admits only the listed users', () =
       expect((await checkout(user(L1), ids['C1-F1'])).error).toMatch(/pack contenant cette formation/)
       expect(P.requests).toHaveLength(1)
     })
+  })
+})
+
+// ═══ CX-RAPID-09 (ADM-17) — the manager hears of each sale and each failed payment ═══
+// « Je suis prévenue par e-mail de chaque événement, sans ouvrir le tableau de bord. »
+// Its own engine, with migration 068 applied WHOLE on top, so the ledger is real.
+describe('CX-RAPID-09 — the academy mailbox is told of each sale and failed payment, once', () => {
+  const M068 = mig('068_prospect_requests.sql')
+  beforeAll(async () => { await bootEngine(); await db.exec(M068); H.realManagerNotices = true }, 120_000)
+  afterAll(async () => { H.realManagerNotices = false; await db?.close() })
+  beforeEach(resetWorld)
+
+  const ledger = (paymentId: string) => asSuper(
+    `select kind, delivery_status, provider_message_id, attempts, last_error_code from public.manager_notifications where payment_id = $1`, [paymentId])
+
+  it('a completed payment is announced once — product, amount, reference, and nothing about the buyer', async () => {
+    const token = await startAndToken(user(L1))
+    says(token, 'completed')
+    expect((await ipn(token)).status).toBe(200)
+    const row = await rowFor(token)
+    expect(H.managerNotices).toHaveLength(1)
+    const [n] = H.managerNotices
+    expect(n.to).toBe('contact@xpclient-academy.com')
+    expect(n.data).toMatchObject({ kind: 'order_completed', productTitle: 'Fondamentaux', reference: row.reference })
+    expect(String(n.data.amount).replace(/\D/g, '')).toBe(String(PRICE_C1))
+    expect(JSON.stringify(n.data)).not.toContain('l1@example.test')
+    expect(JSON.stringify(n.data)).not.toContain(L1)
+
+    // A replayed notification and a sweep complete nothing new and announce nothing new.
+    expect((await ipn(token)).status).toBe(200)
+    await sweep()
+    expect(H.managerNotices).toHaveLength(1)
+    expect(await ledger(row.id)).toEqual([
+      { kind: 'order_completed', delivery_status: 'sent', provider_message_id: 'msg_manager_1', attempts: 1, last_error_code: null }])
+  })
+
+  it('a failed payment is announced once, and a cancelled one says « annulé »', async () => {
+    const failed = await startAndToken(user(L1))
+    says(failed, 'failed')
+    expect((await ipn(failed, { type_event: 'sale_canceled' })).body.detail).toBe('failed')
+    expect((await ipn(failed, { type_event: 'sale_canceled' })).status).toBe(200)
+    expect(H.managerNotices).toHaveLength(1)
+    expect(H.managerNotices[0].data).toMatchObject({ kind: 'payment_failed', outcome: 'failed', reference: (await rowFor(failed)).reference })
+
+    const cancelled = await startAndToken(user(L2))
+    says(cancelled, 'canceled')
+    expect((await ipn(cancelled, { type_event: 'sale_canceled' })).body.detail).toBe('cancelled')
+    expect(H.managerNotices).toHaveLength(2)
+    expect(H.managerNotices[1].data).toMatchObject({ kind: 'payment_failed', outcome: 'cancelled' })
+    expect(await ledger((await rowFor(cancelled)).id)).toHaveLength(1)
+  })
+
+  it('the ledger holds « once » on its own: a payment already announced is not announced again', async () => {
+    const token = await startAndToken(user(L1))
+    const row = await rowFor(token)
+    await asSuper(`insert into public.manager_notifications (kind, payment_id) values ('order_completed', $1)`, [row.id])
+    says(token, 'completed')
+    expect((await ipn(token)).body.detail).toBe('completed')
+    expect(await dbHasAccess(L1, C1)).toBe(true)
+    expect(H.managerNotices).toHaveLength(0)
+  })
+
+  it('a notice the provider refuses changes nothing about the payment, and is recorded as failed', async () => {
+    H.managerMode = 'fail'
+    const token = await startAndToken(user(L1))
+    says(token, 'completed')
+    expect((await ipn(token)).body.detail).toBe('completed')
+    const row = await rowFor(token)
+    expect(row.status).toBe('completed')
+    expect(await dbHasAccess(L1, C1)).toBe(true)
+    expect(await ledger(row.id)).toEqual([
+      { kind: 'order_completed', delivery_status: 'failed', provider_message_id: null, attempts: 1, last_error_code: 'provider_validation_error' }])
+    expect(H.logs.some(l => l.module === 'notifications/manager' && l.level === 'error')).toBe(true)
+  })
+
+  it('without the ledger (068 not applied) the sale is still announced, once, on the transition alone', async () => {
+    H.rpcFaultFor = { fn: 'manager_notification_claim', error: { code: 'PGRST202', message: 'Could not find the function', details: null, hint: null } }
+    const token = await startAndToken(user(L1))
+    says(token, 'completed')
+    expect((await ipn(token)).body.detail).toBe('completed')
+    expect((await ipn(token)).status).toBe(200)
+    expect(H.managerNotices).toHaveLength(1)
   })
 })

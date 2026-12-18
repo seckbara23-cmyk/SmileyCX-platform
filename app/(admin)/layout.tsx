@@ -5,7 +5,7 @@ import { getOwnerSession } from '@/lib/auth/owner'
 import {
   LayoutDashboard, BookOpen, Users, CreditCard, Award,
   FileQuestion, LogOut, ExternalLink, Layers, TrendingUp, GraduationCap, MessageSquare, Dumbbell, Library, Mic,
-  KeyRound, Building2 } from 'lucide-react'
+  KeyRound, Building2, Inbox, Briefcase } from 'lucide-react'
 
 const ADMIN_NAV = [
   { href: '/admin',                label: 'Tableau de bord', icon: LayoutDashboard },
@@ -25,10 +25,14 @@ const ADMIN_NAV = [
   // so the reading order matches the authority order — access is granted per
   // learner per course, and the company is context for that grant.
   { href: '/admin/organizations',  label: 'Organisations',   icon: Building2 },
+  // CX-RAPID-09 B2B: company orders, licence pools and imports (migration 071).
+  { href: '/admin/enterprise',     label: 'Commandes entreprise', icon: Briefcase },
   { href: '/admin/enrollments',    label: 'Inscriptions',    icon: Award },
   { href: '/admin/certificates',   label: 'Certificats',     icon: GraduationCap },
   { href: '/admin/feedback',       label: 'Retours pilote',  icon: MessageSquare },
   { href: '/admin/payments',       label: 'Paiements',       icon: CreditCard },
+  // CX-RAPID-09 (ADM-17): contact and quote requests, with « Renvoyer » for a failed send.
+  { href: '/admin/prospects',      label: 'Demandes',        icon: Inbox },
 ]
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {

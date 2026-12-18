@@ -29,6 +29,17 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
 const SIGN_IN_FAILED =
   "Email ou mot de passe incorrect — ou votre adresse email n'a pas encore été confirmée."
 
+/**
+ * S2-06: what the visitor reads when the sign-in request itself fails (no
+ * network, the 10-second timeout). The raw error used to be shown, which put
+ * English such as « Failed to fetch » or « Auth timeout 10 s » on the page.
+ */
+const SIGN_IN_TIMED_OUT =
+  'La connexion prend trop de temps. Vérifiez votre accès à internet, puis réessayez.'
+const SIGN_IN_UNREACHABLE =
+  'Le service de connexion ne répond pas. Vérifiez votre accès à internet, puis réessayez.'
+const AUTH_TIMEOUT = 'auth-timeout'
+
 interface Props {
   next?: string
   error?: string
@@ -71,7 +82,7 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
 
     try {
       const timeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Auth timeout 10 s')), 10_000)
+        setTimeout(() => reject(new Error(AUTH_TIMEOUT)), 10_000)
       )
 
       const result = await Promise.race([
@@ -94,7 +105,7 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
 
     } catch (err) {
       setLoading(false)
-      setError(err instanceof Error ? err.message : String(err))
+      setError(err instanceof Error && err.message === AUTH_TIMEOUT ? SIGN_IN_TIMED_OUT : SIGN_IN_UNREACHABLE)
     }
   }
 
@@ -121,8 +132,11 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
           </div>
         )}
 
+        {/* S2-07: `break-all` split « adresse » into « adres / se ». These are
+            sentences, so they wrap between words; `break-words` only splits a
+            single word that could not fit on a line at all. */}
         {error && (
-          <div className="mb-4 px-4 py-3 rounded-cx bg-red-50 border border-red-200 text-sm text-red-700 break-all">
+          <div role="alert" className="mb-4 px-4 py-3 rounded-cx bg-red-50 border border-red-200 text-sm text-red-700 break-words">
             {error}
           </div>
         )}

@@ -281,7 +281,9 @@ describe('CAT-02 behaviour · the CTA follows the access contract, not the trans
     const el = await renderPage(PAID_COURSE.slug)
 
     expect(entryLinks(el), 'an enrollment alone opened the course').toEqual([])
-    expect(renderedText(el)).toMatch(/Inscription bient[oô]t disponible/)
+    // CX-RAPID-09 S2-05: the caption was « Inscription bientôt disponible »;
+    // registration is open, so it now names what is pending: the purchase.
+    expect(renderedText(el)).toMatch(/Achat en ligne bient[oô]t disponible/)
     expect(renderedText(el), 'a refused learner is invited to continue')
       .not.toMatch(/Continuer la formation|Reprendre la formation/)
   })
@@ -291,7 +293,7 @@ describe('CAT-02 behaviour · the CTA follows the access contract, not the trans
     const el = await renderPage(PAID_COURSE.slug)
 
     expect(entryLinks(el)).toEqual([])
-    expect(renderedText(el)).toMatch(/Inscription bient[oô]t disponible/)
+    expect(renderedText(el)).toMatch(/Achat en ligne bient[oô]t disponible/)
   })
 
   it('5. UNVERIFIED email → refused even holding both entitlement and enrollment', async () => {
@@ -301,7 +303,7 @@ describe('CAT-02 behaviour · the CTA follows the access contract, not the trans
     const el = await renderPage(PAID_COURSE.slug)
 
     expect(entryLinks(el), 'an unverified account opened the course').toEqual([])
-    expect(renderedText(el)).toMatch(/Inscription bient[oô]t disponible/)
+    expect(renderedText(el)).toMatch(/Achat en ligne bient[oô]t disponible/)
   })
 
   it('an inactive account is refused even when entitled', async () => {
@@ -388,7 +390,7 @@ describe('CAT-02 behaviour · the CTA never promises what the gate refuses', () 
     // The CTA ITSELF must carry the caption — not merely some other element.
     const ctas = linksOf(el).filter(l => l.href.startsWith('/contact?course='))
     expect(ctas.length, 'no CTA points at the safe contact target').toBeGreaterThan(0)
-    expect(ctas.every(l => /Inscription bient[oô]t disponible/.test(l.label)),
+    expect(ctas.every(l => /Achat en ligne bient[oô]t disponible/.test(l.label)),
       `a CTA says something else: ${JSON.stringify(ctas.map(l => l.label))}`).toBe(true)
     expect(hrefsOf(el).some(h => h.startsWith('/checkout')), 'routed into the /checkout dead end').toBe(false)
   })

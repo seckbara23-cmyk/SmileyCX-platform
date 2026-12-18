@@ -16,7 +16,7 @@ export default function Error({
         <p className="text-sm text-gray-500 mb-6">
           Quelque chose s&apos;est mal passé. Veuillez réessayer ou retourner à l&apos;accueil.
           {error.digest && (
-            <span className="block mt-1 font-mono text-xs text-gray-400">Ref: {error.digest}</span>
+            <span className="block mt-1 font-mono text-xs text-gray-400">R&eacute;f&eacute;rence&nbsp;: {error.digest}</span>
           )}
         </p>
         <div className="flex items-center justify-center gap-3">
