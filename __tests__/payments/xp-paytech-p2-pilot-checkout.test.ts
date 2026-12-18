@@ -229,7 +229,7 @@ describe('XP-PAYTECH-P2 · the deploy gate', () => {
   function gate(env: Record<string, string>) {
     const clean: Record<string, string> = {}
     for (const [k, v] of Object.entries(process.env)) {
-      if (v !== undefined && !/^(PAYTECH|PAYDUNYA|CRON_SECRET|VERCEL_ENV|NEXT_PUBLIC_SUPABASE|RESEND|EMAIL_)/.test(k)) clean[k] = v
+      if (v !== undefined && !/^(PAYTECH|PAYDUNYA|ENTERPRISE_PAYTECH|CRON_SECRET|VERCEL_ENV|NEXT_PUBLIC_SUPABASE|RESEND|EMAIL_)/.test(k)) clean[k] = v
     }
     const cwd = mkdtempSync(join(tmpdir(), 'xp-paytech-p2-gate-'))
     const r = spawnSync(process.execPath, [join(ROOT, 'scripts/security/verify-prod-config.mjs')], {
@@ -334,6 +334,23 @@ describe('XP-PAYTECH-P2 · the deploy gate', () => {
       expect(paytechCheckoutAvailability(env).available).toBe(false)
       expect(paytechCheckoutAvailabilityFor(A, env).available).toBe(false)
       expect(paytechProcessingAvailability(env).available).toBe(true)
+    })
+
+    it('refuses new enterprise PayTech payment links in production too', () => {
+      for (const v of ['true', ' true ']) {
+        const g = gate({ ...PROD, ENTERPRISE_PAYTECH_LINKS_ENABLED: v })
+        expect(g.code, `ENTERPRISE_PAYTECH_LINKS_ENABLED=${JSON.stringify(v)}`).toBe(1)
+        expect(g.out).toMatch(/ENTERPRISE_PAYTECH_LINKS_ENABLED='true' in production, but PayTech sales are retired/)
+      }
+      for (const v of ['', 'false', '0']) {
+        const g = gate({ ...PROD, ENTERPRISE_PAYTECH_LINKS_ENABLED: v })
+        expect(g.code, `ENTERPRISE_PAYTECH_LINKS_ENABLED=${JSON.stringify(v)}`).toBe(0)
+        expect(g.out).not.toMatch(/PayTech sales are retired/)
+      }
+      // Outside production the switch stays the enterprise feature's own business.
+      const g = gate({ ...SANDBOX, ENTERPRISE_PAYTECH_LINKS_ENABLED: 'true' })
+      expect(g.code, g.out).toBe(0)
+      expect(g.out).not.toMatch(/PayTech sales are retired/)
     })
 
     it('a non-production test deployment may still enable checkout (the sandbox)', () => {
