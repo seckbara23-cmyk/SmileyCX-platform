@@ -40,7 +40,8 @@ import { rateLimitDb } from '@/lib/rate-limit'
 import { logAuditEvent } from '@/lib/audit/log'
 import { UuidSchema } from '@/lib/validation/schemas'
 import { paymentDatabaseAuthority } from '@/lib/payments/payment-database-guard'
-import { loadPaytechPaymentById, reconcilePaytechPayment } from '@/lib/payments/paytech-reconcile'
+import { loadPaytechPaymentById } from '@/lib/payments/paytech-reconcile'
+import { reconcileStoredPayment } from '@/lib/payments/bictorys/reconcile'
 import {
   decidePaymentException,
   recordPaymentExceptionRefund,
@@ -262,7 +263,7 @@ export async function recheckException(formData: FormData): Promise<void> {
   const row = await loadPaytechPaymentById(String(data.payment_id))
   if (!row) back('not_found')
 
-  const result = await reconcilePaytechPayment(row, { source: 'admin', recheck: true })
+  const result = await reconcileStoredPayment(row, { source: 'admin', recheck: true })
 
   await logAuditEvent({
     eventType:     'payment.verification_requested',

@@ -381,6 +381,7 @@ describe('AUTH-02 · 7. scope guard: nothing unrelated moved', () => {
     // provider selection. 062 itself is still byte-identical (asserted above),
     // which is what "payment work stayed paused" was really protecting.
     expect(readdirSync(join(ROOT, 'lib/payments')).sort()).toEqual([
+      'bictorys',               // CX-BICTORYS-02: the Bictorys provider (config, transport, contract, webhook)
       'checkout-audience.ts',   // XP-PAYTECH-P2: who may open a checkout (pilot or public)
       'paydunya-client.ts',
       'paydunya-config.ts',
@@ -396,6 +397,7 @@ describe('AUTH-02 · 7. scope guard: nothing unrelated moved', () => {
       'paytech-settlement-contract.ts',
       'providers.ts',
       'purchase-eligibility.ts',
+      'reconcile-core.ts',      // CX-BICTORYS-02: the provider-neutral reconciliation procedure
     ])
     // PayDunya is still unwired: no module IMPORTS its transport. The PayTech
     // integration deliberately did not activate the PayDunya path.

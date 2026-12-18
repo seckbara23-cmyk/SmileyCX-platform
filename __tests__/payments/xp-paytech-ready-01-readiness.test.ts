@@ -62,18 +62,25 @@ vi.setConfig({ testTimeout: 30_000 })
 beforeEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 // ═══════════════════════════════════════════════════════════════════════════
-describe('READY-C1 FIXED — PayTech is the checkout journey', () => {
-  it('the checkout page renders the PayTech button, which calls startPaytechCheckout()', () => {
+// CX-BICTORYS-02: Bictorys replaced PayTech as the checkout journey for new payments. The
+// PayTech button and action are kept unchanged until decommissioning (pinned below).
+describe('READY-C1 FIXED — the provider checkout is the checkout journey', () => {
+  it('the checkout page renders the payment button, which calls the Bictorys startCheckout()', () => {
     const page = stripComments(read('app/(platform)/checkout/page.tsx'))
     // XP-LAUNCH-FINAL-11: the page renders the panel holding the three boxes of CGV art. 4,
-    // and the panel renders the PayTech button, locked until all three are ticked.
+    // and the panel renders the payment button, locked until all three are ticked.
     expect(page).toMatch(/import CourseCheckoutPanel from '@\/components\/payment\/CourseCheckoutPanel'/)
-    expect(page).toMatch(/<CourseCheckoutPanel courseId=/)
+    expect(page).toMatch(/<CourseCheckoutPanel\s+courseId=/)
     const panel = stripComments(read('components/payment/CourseCheckoutPanel.tsx'))
-    expect(panel).toMatch(/<PaytechCheckoutButton courseId=\{courseId\} consent=\{consent\} blocked=\{consent === null\}/)
-    const button = stripComments(read('components/payment/PaytechCheckoutButton.tsx'))
-    expect(button).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
+    expect(panel).toMatch(/<CheckoutButton courseId=\{courseId\} consent=\{consent\} blocked=\{consent === null\}/)
+    const button = stripComments(read('components/payment/CheckoutButton.tsx'))
+    expect(button).toMatch(/import \{ startCheckout, startPackCheckout \} from '@\/app\/actions\/bictorys-checkout'/)
+    expect(button).toMatch(/startCheckout\(\{ courseId: courseId \?\? '', consent \}\)/)
     expect(button).toMatch(/window\.location\.assign\(destination\)/)
+    // The retired PayTech button is unchanged.
+    const paytech = stripComments(read('components/payment/PaytechCheckoutButton.tsx'))
+    expect(paytech).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
+    expect(paytech).toMatch(/window\.location\.assign\(destination\)/)
   })
 
   it('startPaytechCheckout() has exactly one caller: the button', () => {
@@ -83,12 +90,22 @@ describe('READY-C1 FIXED — PayTech is the checkout journey', () => {
     expect(callers).toEqual(['components/payment/PaytechCheckoutButton.tsx'])
   })
 
+  it('CX-BICTORYS-02: the Bictorys checkout actions have exactly one caller: the button', () => {
+    const callers = APP_SOURCES
+      .filter(f => f !== 'app/actions/bictorys-checkout.ts')
+      .filter(f => /from '@\/app\/actions\/bictorys-checkout'|\bstart(Pack)?Checkout\(/.test(stripComments(read(f))))
+    expect(callers).toEqual(['components/payment/CheckoutButton.tsx'])
+  })
+
   it('the page and the course CTA are gated by the SAME server-side availability', () => {
     // XP-PAYTECH-P2: the same per-user policy, asked with the session's id.
+    // CX-BICTORYS-02: Bictorys' policy, the one its checkout action applies again.
     expect(stripComments(read('app/(platform)/checkout/page.tsx')))
-      .toMatch(/if \(!paytechCheckoutAvailabilityFor\(user\.id\)\.available\)/)
+      .toMatch(/if \(!bictorysCheckoutAvailabilityFor\(user\.id\)\.available\)/)
     expect(stripComments(read('app/(public)/courses/[slug]/page.tsx')))
-      .toMatch(/paidPurchaseAvailable = paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
+      .toMatch(/paidPurchaseAvailable = bictorysCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
+    const action = stripComments(read('app/actions/bictorys-checkout.ts'))
+    expect(action).toMatch(/bictorysCheckoutAvailabilityFor\(userId\)/)
   })
 
   it('the legacy dead end is gone: the confirm page redirects, the legacy action refuses', () => {
@@ -111,6 +128,7 @@ describe('READY-C2 FIXED — XP Client Academy collects no card data (safeguard 
       expect(src, `${f} renders a card field`).not.toMatch(/Numéro de carte|label="CVV"|placeholder="MM\/AA"|1234 5678 9012 3456/)
     }
     expect(read('components/payment/PaytechCheckoutButton.tsx')).not.toMatch(/<input|<Input/)
+    expect(read('components/payment/CheckoutButton.tsx')).not.toMatch(/<input|<Input/)  // CX-BICTORYS-02
   })
 
   it('the browser flag that used to switch the card form on is retired', () => {
@@ -373,7 +391,11 @@ describe('READY-D1 FIXED — the code\'s documentation matches the code', () => 
 describe('DATABASE GUARD — the structure that keeps every payment write behind it', () => {
   it('only the chokepoint and the checkout action write to payments', () => {
     const writers = APP_SOURCES.filter(f => /\.from\(\s*'payments'\s*\)\s*\.(insert|update|upsert|delete)\b/.test(read(f)))
-    expect(writers.map(f => f.replace(/\\/g, '/')).sort()).toEqual(['app/actions/paytech-checkout.ts', 'lib/payments/payment-completion.ts'])
+    // CX-BICTORYS-02: the Bictorys checkout action is the one reviewed addition (the same
+    // pending insert and token update as the PayTech one, pinned in pay-2c-0).
+    expect(writers.map(f => f.replace(/\\/g, '/')).sort()).toEqual([
+      'app/actions/bictorys-checkout.ts', 'app/actions/paytech-checkout.ts', 'lib/payments/payment-completion.ts',
+    ])
   })
 
   it('complete_payment and every status write in the chokepoint ask first', () => {
@@ -388,10 +410,13 @@ describe('DATABASE GUARD — the structure that keeps every payment write behind
   })
 
   it('checkout asks before its first write', () => {
-    const src = stripComments(read('app/actions/paytech-checkout.ts'))
-    expect(src.indexOf('paymentDatabaseAuthority()')).toBeGreaterThan(-1)
-    expect(src.indexOf('paymentDatabaseAuthority()')).toBeLessThan(src.indexOf('.insert('))
-    expect(src.indexOf('paymentDatabaseAuthority()')).toBeLessThan(src.indexOf('closeUnopenedAttempt({'))
+    // CX-BICTORYS-02: the Bictorys checkout action obeys the same rule.
+    for (const f of ['app/actions/paytech-checkout.ts', 'app/actions/bictorys-checkout.ts']) {
+      const src = stripComments(read(f))
+      expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeGreaterThan(-1)
+      expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeLessThan(src.indexOf('.insert('))
+      expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeLessThan(src.indexOf('closeUnopenedAttempt({'))
+    }
   })
 
   it('the admin actions ask before the rate limit and before the audit row', () => {
@@ -406,7 +431,8 @@ describe('DATABASE GUARD — the structure that keeps every payment write behind
   })
 
   it('the IPN and the sweep ask before they touch a payment', () => {
-    for (const f of ['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts']) {
+    // CX-BICTORYS-02: and the Bictorys notification handler.
+    for (const f of ['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts', 'app/api/payments/bictorys/webhook/route.ts']) {
       const src = stripComments(read(f))
       expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeGreaterThan(-1)
       expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeLessThan(src.indexOf(".from('payments')"))
@@ -416,6 +442,11 @@ describe('DATABASE GUARD — the structure that keeps every payment write behind
   it('the IPN still authenticates before reading anything', () => {
     const src = stripComments(read('app/api/payments/paytech/ipn/route.ts'))
     expect(src.indexOf('verifySharedSecretOnly(payload')).toBeLessThan(src.indexOf('paymentDatabaseAuthority()'))
+    // CX-BICTORYS-02: the Bictorys notification checks its secret before anything is read.
+    const bictorys = stripComments(read('app/api/payments/bictorys/webhook/route.ts'))
+    expect(bictorys.indexOf('webhookSecretMatches(')).toBeGreaterThan(-1)
+    expect(bictorys.indexOf('webhookSecretMatches(')).toBeLessThan(bictorys.indexOf('paymentDatabaseAuthority()'))
+    expect(bictorys.indexOf('webhookSecretMatches(')).toBeLessThan(bictorys.indexOf(".from('payments')"))
   })
 })
 

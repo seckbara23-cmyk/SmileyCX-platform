@@ -3,7 +3,8 @@ import { redirect, notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import PackCheckoutPanel from '@/components/payment/PackCheckoutPanel'
 import { formatPrice } from '@/lib/utils/cn'
-import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { bictorysCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { BICTORYS_METHOD_LABELS, confirmedPaymentMethods } from '@/lib/payments/bictorys/config'
 import { inflightPaytechPackAttempt } from '@/lib/payments/paytech-resume'
 import { resolveCourseAccessById } from '@/lib/auth/course-access'
 import { getPublishedPack, individualTotal, packCodeFrom, packHref } from '@/lib/commerce/packs'
@@ -40,7 +41,7 @@ export default async function PackCheckout({ packParam }: { packParam: string })
   const saving = total - pack.price
 
   // XP-PAYTECH-P2: for THIS signed-in user, as for a course.
-  if (!paytechCheckoutAvailabilityFor(user.id).available) {
+  if (!bictorysCheckoutAvailabilityFor(user.id).available) {
     return (
       <div className="cx-section">
         <div className="cx-container max-w-2xl text-center py-16">
@@ -83,8 +84,8 @@ export default async function PackCheckout({ packParam }: { packParam: string })
               <div role="status" className="mb-6 rounded-cx border border-primary/20 bg-primary/5 p-4 text-sm text-dark">
                 <p className="font-bold">Reprise de votre paiement en cours</p>
                 <p className="mt-1 text-cx-gray">
-                  Votre session de paiement PayTech pour ce pack est toujours active. Aucune nouvelle commande
-                  n&apos;est créée, et nous vérifions d&apos;abord auprès de PayTech si elle a déjà été réglée.
+                  Votre session de paiement pour ce pack est toujours active. Aucune nouvelle commande
+                  n&apos;est créée, et nous vérifions d&apos;abord auprès de notre prestataire de paiement si elle a déjà été réglée.
                 </p>
                 <p className="mt-2 text-xs text-cx-gray">
                   Référence : <span className="font-mono">{resume.reference}</span>
@@ -95,6 +96,7 @@ export default async function PackCheckout({ packParam }: { packParam: string })
               packCode={pack.code}
               ownedCourses={owned}
               resume={resume ? { resumable: resume.resumable } : null}
+              methods={confirmedPaymentMethods().map(m => BICTORYS_METHOD_LABELS[m])}
             />
           </div>
 

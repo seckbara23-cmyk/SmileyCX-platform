@@ -48,6 +48,9 @@ export const PAYTECH_PILOT_MAX_USERS = 5
 
 export const AUDIENCE_ENV = 'PAYTECH_CHECKOUT_AUDIENCE'
 export const PILOT_USERS_ENV = 'PAYTECH_PILOT_USER_IDS'
+/** CX-BICTORYS-02: the same policy, under Bictorys' own names. */
+export const BICTORYS_AUDIENCE_ENV = 'BICTORYS_CHECKOUT_AUDIENCE'
+export const BICTORYS_PILOT_USERS_ENV = 'BICTORYS_PILOT_USER_IDS'
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
@@ -64,44 +67,56 @@ const closed = (error: string): CheckoutAudienceConfig =>
   Object.freeze({ audience: null, pilotUserIds: Object.freeze([]), error })
 
 /** The pilot list, parsed strictly. Never throws. */
-export function parsePilotUserIds(raw: string | undefined): { ids: string[]; error: string | null } {
+export function parsePilotUserIds(
+  raw: string | undefined,
+  pilotEnv: string = PILOT_USERS_ENV,
+): { ids: string[]; error: string | null } {
   if (typeof raw !== 'string' || raw.trim().length === 0) return { ids: [], error: null }
   const parts = raw.split(',').map(p => p.trim().toLowerCase())
   if (parts.some(p => p.length === 0)) {
-    return { ids: [], error: `${PILOT_USERS_ENV} contains an empty entry.` }
+    return { ids: [], error: `${pilotEnv} contains an empty entry.` }
   }
   const malformed = parts.filter(p => !UUID_RE.test(p)).length
   if (malformed > 0) {
-    return { ids: [], error: `${PILOT_USERS_ENV} contains ${malformed} entr${malformed === 1 ? 'y' : 'ies'} that is not a user id.` }
+    return { ids: [], error: `${pilotEnv} contains ${malformed} entr${malformed === 1 ? 'y' : 'ies'} that is not a user id.` }
   }
   if (new Set(parts).size !== parts.length) {
-    return { ids: [], error: `${PILOT_USERS_ENV} lists the same user twice.` }
+    return { ids: [], error: `${pilotEnv} lists the same user twice.` }
   }
   if (parts.length > PAYTECH_PILOT_MAX_USERS) {
-    return { ids: [], error: `${PILOT_USERS_ENV} names ${parts.length} users; at most ${PAYTECH_PILOT_MAX_USERS} are allowed.` }
+    return { ids: [], error: `${pilotEnv} names ${parts.length} users; at most ${PAYTECH_PILOT_MAX_USERS} are allowed.` }
   }
   return { ids: parts, error: null }
 }
 
 /** The audience configuration of this deployment. Never throws. */
 export function checkoutAudienceConfig(env: EnvLike = process.env): CheckoutAudienceConfig {
-  const list = parsePilotUserIds(env[PILOT_USERS_ENV])
+  return audienceConfigFrom(env, AUDIENCE_ENV, PILOT_USERS_ENV)
+}
+
+/** CX-BICTORYS-02: who may open a Bictorys checkout. Same rules, Bictorys' variables. */
+export function bictorysCheckoutAudienceConfig(env: EnvLike = process.env): CheckoutAudienceConfig {
+  return audienceConfigFrom(env, BICTORYS_AUDIENCE_ENV, BICTORYS_PILOT_USERS_ENV)
+}
+
+function audienceConfigFrom(env: EnvLike, audienceEnv: string, pilotEnv: string): CheckoutAudienceConfig {
+  const list = parsePilotUserIds(env[pilotEnv], pilotEnv)
   if (list.error) return closed(list.error)
 
-  const raw = env[AUDIENCE_ENV]
+  const raw = env[audienceEnv]
   if (typeof raw !== 'string' || raw.trim().length === 0) {
-    return closed(`${AUDIENCE_ENV} is not set. There is deliberately no default: set it to exactly 'pilot' or 'public'.`)
+    return closed(`${audienceEnv} is not set. There is deliberately no default: set it to exactly 'pilot' or 'public'.`)
   }
   const audience = raw.trim()
   if (!(PAYTECH_CHECKOUT_AUDIENCES as readonly string[]).includes(audience)) {
-    return closed(`${AUDIENCE_ENV} must be exactly 'pilot' or 'public' (${raw.length} characters, not an exact match).`)
+    return closed(`${audienceEnv} must be exactly 'pilot' or 'public' (${raw.length} characters, not an exact match).`)
   }
 
   if (audience === 'pilot' && list.ids.length === 0) {
-    return closed(`${AUDIENCE_ENV}='pilot' but ${PILOT_USERS_ENV} names nobody.`)
+    return closed(`${audienceEnv}='pilot' but ${pilotEnv} names nobody.`)
   }
   if (audience === 'public' && list.ids.length > 0) {
-    return closed(`${AUDIENCE_ENV}='public' while ${PILOT_USERS_ENV} is still set. Clear the pilot list to open sales.`)
+    return closed(`${audienceEnv}='public' while ${pilotEnv} is still set. Clear the pilot list to open sales.`)
   }
 
   return Object.freeze({

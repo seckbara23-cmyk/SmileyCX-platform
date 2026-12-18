@@ -149,6 +149,8 @@ describe('XP-PAYTECH-P2 · the audience narrows checkout and never widens it', (
 
   it('both variables are recognised provider flags, and neither is a NEXT_PUBLIC_ name', () => {
     expect(providerFlagNames()).toEqual(expect.arrayContaining(['PAYTECH_CHECKOUT_AUDIENCE', 'PAYTECH_PILOT_USER_IDS']))
+    // CX-BICTORYS-02: Bictorys' audience variables, under the same rules.
+    expect(providerFlagNames()).toEqual(expect.arrayContaining(['BICTORYS_CHECKOUT_AUDIENCE', 'BICTORYS_PILOT_USER_IDS']))
     for (const f of [...sourceFiles('app'), ...sourceFiles('components'), ...sourceFiles('lib'), 'middleware.ts']) {
       expect(read(f), f).not.toMatch(/NEXT_PUBLIC_[A-Z_]*(AUDIENCE|PILOT_USER)/)
     }
@@ -179,19 +181,43 @@ describe('XP-PAYTECH-P2 · every entry point asks the same per-user policy', () 
     expect(action).not.toMatch(/input\??\.(audience|userId|user_id|pilot)/)
   })
 
-  it('the five purchase pages ask paytechCheckoutAvailabilityFor with the server session, never the bare switch', () => {
+  it('CX-BICTORYS-02: both Bictorys actions check the SESSION user before the database guard, any read, or Bictorys', () => {
+    const bictorys = stripComments(read('app/actions/bictorys-checkout.ts'))
+    for (const fn of ['startCheckout', 'startPackCheckout']) {
+      const start = bictorys.indexOf(`export async function ${fn}(`)
+      expect(start, fn).toBeGreaterThan(0)
+      const end = bictorys.indexOf('\nexport async function', start + 10)
+      const body = bictorys.slice(start, end > 0 ? end : undefined)
+      const session = body.indexOf('if (!user) return { error: MSG.signIn }')
+      const policy = body.indexOf('if (!audienceAllows(user.id, ')
+      expect(session, fn).toBeGreaterThan(0)
+      expect(policy, fn).toBeGreaterThan(session)
+      for (const later of ['paymentDatabaseAuthority()', 'createAdminClient()', 'resolveCourseAccessById(', 'loadPackForCheckout(', 'openAttempt(']) {
+        const at = body.indexOf(later)
+        if (at >= 0) expect(at, `${fn}: ${later} runs before the audience check`).toBeGreaterThan(policy)
+      }
+    }
+    expect(bictorys).toMatch(/function audienceAllows\(userId: string, product: 'course' \| 'pack'\): boolean \{\s*const policy = bictorysCheckoutAvailabilityFor\(userId\)/)
+    expect(bictorys).not.toMatch(/input\??\.(audience|userId|user_id|pilot)/)
+  })
+
+  // CX-BICTORYS-02: the pages now ask the same per-user policy of Bictorys, the provider
+  // of new payments (its checkout action applies it again). They ask no PayTech gate at
+  // all, so a page can never offer what the Bictorys action would refuse.
+  it('the five purchase pages ask bictorysCheckoutAvailabilityFor with the server session, never the bare switch', () => {
     const pages: [string, RegExp][] = [
-      ['app/(public)/courses/[slug]/page.tsx', /paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available/],
-      ['app/(public)/packs/[code]/page.tsx', /paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available/],
-      ['app/(platform)/checkout/page.tsx', /paytechCheckoutAvailabilityFor\(user\.id\)\.available/],
-      ['app/(platform)/checkout/PackCheckout.tsx', /paytechCheckoutAvailabilityFor\(user\.id\)\.available/],
-      ['app/payment/cancel/page.tsx', /paytechCheckoutAvailabilityFor\(user\.id\)\.available/],
+      ['app/(public)/courses/[slug]/page.tsx', /bictorysCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available/],
+      ['app/(public)/packs/[code]/page.tsx', /bictorysCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available/],
+      ['app/(platform)/checkout/page.tsx', /bictorysCheckoutAvailabilityFor\(user\.id\)\.available/],
+      ['app/(platform)/checkout/PackCheckout.tsx', /bictorysCheckoutAvailabilityFor\(user\.id\)\.available/],
+      ['app/payment/cancel/page.tsx', /bictorysCheckoutAvailabilityFor\(user\.id\)\.available/],
     ]
     for (const [file, re] of pages) {
       const code = stripComments(read(file))
       expect(code, file).toMatch(re)
       expect(code, file).toMatch(/supabase\.auth\.getUser\(\)/)
-      expect(code, `${file} still reads the bare switch`).not.toMatch(/paytechCheckoutAvailability\(\)/)
+      expect(code, `${file} still reads the bare switch`).not.toMatch(/(paytech|bictorys)CheckoutAvailability\(\)/)
+      expect(code, `${file} asks the retired PayTech gate`).not.toMatch(/paytechCheckoutAvailability(For)?\(/)
     }
   })
 
@@ -202,6 +228,11 @@ describe('XP-PAYTECH-P2 · every entry point asks the same per-user policy', () 
     // providers.ts defines it and builds the per-user answer on it; the action's step 1
     // is the deployment check that runs before the session is even read.
     expect(callers).toEqual(['app/actions/paytech-checkout.ts', 'lib/payments/providers.ts'])
+    // CX-BICTORYS-02: the same for Bictorys' bare switch.
+    const bictorysCallers = [...sourceFiles('app'), ...sourceFiles('components'), ...sourceFiles('lib')]
+      .filter(f => /bictorysCheckoutAvailability\(/.test(stripComments(read(f))))
+      .sort()
+    expect(bictorysCallers).toEqual(['app/actions/bictorys-checkout.ts', 'lib/payments/providers.ts'])
     // The other deployment-level helpers answer "available" for a valid pilot, whoever asks.
     // Nothing outside providers.ts may use them to decide what a learner is offered.
     const deploymentLevel = [...sourceFiles('app'), ...sourceFiles('components'), ...sourceFiles('lib')]
@@ -215,6 +246,11 @@ describe('XP-PAYTECH-P2 · every entry point asks the same per-user policy', () 
       .filter(f => f !== 'lib/payments/paytech-client.ts')
       .filter(f => /\brequestPayment\(/.test(stripComments(read(f))))
     expect(callers).toEqual(['app/actions/paytech-checkout.ts'])
+    // CX-BICTORYS-02: and the only chargeable Bictorys request is made by its checkout action.
+    const bictorys = [...sourceFiles('app'), ...sourceFiles('lib')]
+      .filter(f => f !== 'lib/payments/bictorys/client.ts')
+      .filter(f => /\bcreateHostedCharge\(/.test(stripComments(read(f))))
+    expect(bictorys).toEqual(['app/actions/bictorys-checkout.ts'])
   })
 })
 

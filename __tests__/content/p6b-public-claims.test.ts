@@ -45,7 +45,9 @@ describe('P6B · public pages promise only what exists', () => {
   it('the cancel page no longer asserts that nothing was debited', () => {
     const src = strip(read('app/payment/cancel/page.tsx'))
     expect(src).not.toMatch(/n&apos;a été débité/)
-    expect(src).toMatch(/tant que le paiement n&apos;est pas validé sur la page de PayTech/)
+    // CX-BICTORYS-02: the conditional claim stays; the page no longer names the provider.
+    expect(src).toMatch(/tant que le paiement n&apos;est pas validé sur la page de paiement\./)
+    expect(src).not.toMatch(/PayTech/)
   })
 })
 

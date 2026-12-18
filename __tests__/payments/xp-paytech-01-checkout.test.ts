@@ -426,8 +426,11 @@ describe('XP-PAYTECH-01 · the transport layer', () => {
     expect(route).not.toMatch(/completeVerifiedPayment|recordTerminalFailure\(/)
     const reconcile = code('lib/payments/paytech-reconcile.ts')
     expect(reconcile).toMatch(/confirmPaymentStatus\(/)
-    expect(reconcile).toMatch(/switch \(settlement\.outcome\)/)
     expect(reconcile).not.toMatch(/type_event|verification/)
+    // CX-BICTORYS-02: the decision procedure is provider-neutral and lives in the core.
+    const core = code('lib/payments/reconcile-core.ts')
+    expect(core).toMatch(/switch \(settlement\.outcome\)/)
+    expect(core).not.toMatch(/type_event|verification/)
   })
 
   it('never reaches the database or the completion authority', () => {
