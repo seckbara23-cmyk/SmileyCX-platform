@@ -9,9 +9,10 @@ import { submitQuizAnswers } from '@/app/actions/quiz'
 import type { QuizSubmitResult } from '@/app/actions/quiz'
 import DragMatchQuestion, { type DragMatchOptions } from '@/components/quiz/DragMatchQuestion'
 import { orderQuestions, newAttemptSeed } from '@/lib/quiz/presentation'
+import { certificateExamThreshold, attemptMeetsThreshold } from '@/lib/certificates/eligibility'
+import CertificateNextStep from '@/components/certificates/CertificateNextStep'
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
-const MIN_PASS      = 80
 
 interface QuizRow {
   id:            string
@@ -52,6 +53,7 @@ export default function FinalExamPage() {
 
   const [loading,          setLoading]          = useState(true)
   const [backHref,         setBackHref]         = useState(`/courses/${courseSlug}`)
+  const [courseId,         setCourseId]         = useState<string | null>(null)
   const [quiz,             setQuiz]             = useState<QuizRow | null>(null)
   const [questions,        setQuestions]        = useState<QuestionRow[]>([])
 
@@ -85,6 +87,7 @@ export default function FinalExamPage() {
       .maybeSingle()
 
     if (!course) { router.push('/courses'); return }
+    setCourseId(course.id as string)
 
     // Find last lesson of last module for the back link
     const { data: rawMods } = await supabase
@@ -130,22 +133,24 @@ export default function FinalExamPage() {
       // fact decided by a deployment flag. Ratified: PLATFORM_MODE has zero
       // authority over assessment or certificate eligibility. It now runs for
       // any authenticated learner, in every mode.
+      //
+      // CX-RAPID-09 (CER-06): « déjà validé » is judged on the SCORE against
+      // the certificate threshold, max(80, passing_score) — the same rule the
+      // certificate applies. The stored `passed` flag was written under older
+      // thresholds (70 % on every exam), and a browser-stored flag is not a
+      // result at all, so neither is trusted here any more.
       const { data: { user } } = await supabase.auth.getUser()
       if (user) {
-        const { data: attempt } = await supabase
+        const { data: attempts } = await supabase
           .from('quiz_attempts')
-          .select('id')
+          .select('score, max_score')
           .eq('user_id', user.id)
           .eq('quiz_id', fq.id)
-          .eq('passed', true)
-          .limit(1)
-          .maybeSingle()
-        if (attempt) setAlreadyPassed(true)
+        const threshold = certificateExamThreshold(fq.passing_score as number | null)
+        if ((attempts ?? []).some(a => attemptMeetsThreshold({ score: a.score as number, maxScore: a.max_score as number }, threshold))) {
+          setAlreadyPassed(true)
+        }
       }
-      try {
-        const s = localStorage.getItem(`final-exam-${courseSlug}`)
-        if (s && JSON.parse(s).passed) setAlreadyPassed(true)
-      } catch {}
 
       const { data: qs, error: qsErr } = await supabase
         .from('quiz_questions')
@@ -165,7 +170,8 @@ export default function FinalExamPage() {
 
   useEffect(() => { loadData() }, [loadData])
 
-  const requiredScore  = Math.max(quiz?.passing_score ?? MIN_PASS, MIN_PASS)
+  // The same threshold the certificate rule applies: never below 80 %.
+  const requiredScore  = certificateExamThreshold(quiz?.passing_score ?? null)
   const scorePercent   = submissionResult?.score       ?? 0
   const correctCount   = submissionResult?.correctCount ?? 0
   const totalQuestions = questions.length
@@ -183,9 +189,7 @@ export default function FinalExamPage() {
       setSubmissionResult(result)
       setSubmitted(true)
       if (typeof result.attemptsRemaining === 'number') setAttemptsRemaining(result.attemptsRemaining)
-      try {
-        localStorage.setItem(`final-exam-${courseSlug}`, JSON.stringify({ passed: result.passed, score: result.score }))
-      } catch {}
+      // The server's verdict uses the same 80 % floor as the certificate.
       if (result.passed) setAlreadyPassed(true)
     } catch {
       setSubmitError('Une erreur est survenue. Veuillez réessayer.')
@@ -247,12 +251,7 @@ export default function FinalExamPage() {
                   <p className="text-xs text-white/50 mt-0.5">Vous pouvez repasser l&apos;examen ci-dessous si vous le souhaitez.</p>
                 </div>
               </div>
-              <Link
-                href={`/certificate/${courseSlug}`}
-                className="shrink-0 flex items-center gap-1.5 px-4 py-2 bg-gradient-to-r from-amber-500 to-yellow-400 text-white text-xs font-bold rounded-lg hover:opacity-90 transition-opacity"
-              >
-                <Award className="w-3.5 h-3.5" /> Obtenir mon certificat
-              </Link>
+              {courseId && <CertificateNextStep courseId={courseId} courseSlug={courseSlug} tone="dark" />}
             </div>
           )}
 
@@ -491,13 +490,12 @@ export default function FinalExamPage() {
                   )}
 
                   <div className="flex flex-wrap items-center gap-3 mt-5">
-                    {isPassed && (
-                      <Link
-                        href={`/certificate/${courseSlug}`}
-                        className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-500 to-yellow-400 text-white text-sm font-bold rounded-lg hover:opacity-90 transition-opacity shadow-md shadow-amber-500/30"
-                      >
-                        <Award className="w-4 h-4" /> 🎉 Obtenir mon certificat
-                      </Link>
+                    {/* CER-01: the result page says what the certificate needs
+                        next — the button when it can be issued, otherwise the
+                        missing steps — instead of a link that silently bounced
+                        to the course page. */}
+                    {isPassed && courseId && (
+                      <CertificateNextStep courseId={courseId} courseSlug={courseSlug} tone="dark" />
                     )}
                     <button onClick={handleRetry} className="text-sm text-amber-400 hover:underline">
                       Recommencer l&apos;examen

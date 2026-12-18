@@ -76,7 +76,7 @@ export const PUBLICLY_VERIFIABLE_STATUSES: readonly string[] = ['valid']
  * note, frequently about a person.
  */
 export const PUBLIC_VERIFICATION_COLUMNS =
-  'id, certificate_number, issued_at, status, revoked_at, courses(title), profiles(full_name)'
+  'id, certificate_number, issued_at, status, revoked_at, courses(title), profiles(first_name, last_name, full_name)'
 
 export interface CertificateVerificationRow {
   id: string
@@ -85,7 +85,14 @@ export interface CertificateVerificationRow {
   status: string | null
   revoked_at: string | null
   courses?: { title: string | null } | { title: string | null }[] | null
-  profiles?: { full_name: string | null } | { full_name: string | null }[] | null
+  profiles?: HolderNameParts | HolderNameParts[] | null
+}
+
+/** The name columns the public lookup reads, only to reduce them (CER-04). */
+export interface HolderNameParts {
+  first_name?: string | null
+  last_name?:  string | null
+  full_name?:  string | null
 }
 
 /** Everything the public page is allowed to render, and nothing else. */
@@ -94,7 +101,10 @@ export interface PublicCertificateFacts {
   certificateNumber: string | null
   issuedAt: string | null
   courseTitle: string | null
-  /** `null` when the holder has no name on file — never an email. */
+  /**
+   * First name and last-name initial (« Awa D. »), CX-RAPID-09 / CER-04.
+   * `null` when the holder has no name on file — never an email.
+   */
   holderName: string | null
 }
 
@@ -155,7 +165,60 @@ export function evaluateCertificate(
       courseTitle: clean(one(row.courses)?.title ?? null),
       // No email fallback. A certificate with no name on file still verifies —
       // the course, number and date are what a third party is checking.
-      holderName: clean(one(row.profiles)?.full_name ?? null),
+      holderName: publicHolderName(one(row.profiles)),
     },
   }
 }
+
+// ── CX-RAPID-09 (CER-04) ───────────────────────────────────────────────────
+
+const initialOf = (s: string) => (Array.from(s)[0] ?? '').toLocaleUpperCase('fr-FR')
+
+/**
+ * The holder as a stranger may see them: first name and last-name initial.
+ *
+ * The client asked for the minimum. A full name is personal data the verifier
+ * does not need: whoever presents the certificate is there to be compared with
+ * it. Structured names are preferred; a legacy single `full_name` is reduced
+ * to its first and last words.
+ */
+export function publicHolderName(p: HolderNameParts | null | undefined): string | null {
+  const first = clean(p?.first_name)?.split(/\s+/)[0] ?? null
+  const last  = clean(p?.last_name)
+  if (first) return last ? `${first} ${initialOf(last)}.` : first
+  const words = (clean(p?.full_name) ?? '').split(/\s+/).filter(Boolean)
+  if (words.length === 0) return null
+  if (words.length === 1) return words[0]
+  return `${words[0]} ${initialOf(words[words.length - 1])}.`
+}
+
+/** XPC-YYYY-NNNNNN, the only shape a certificate number has. */
+export const CERTIFICATE_NUMBER_PATTERN = /^XPC-\d{4}-\d{6}$/
+
+/**
+ * Normalise what a person typed into the one exact form, or refuse it.
+ *
+ * Spaces, case and typographic dashes are forgiven, because people copy
+ * numbers from PDFs and phones. Nothing else is: no prefix, no partial match,
+ * no wildcard. The lookup that follows is an equality on this string.
+ */
+export function normalizeCertificateNumber(input: unknown): string | null {
+  if (typeof input !== 'string' || input.length > 64) return null
+  const s = input.normalize('NFKC').trim().replace(/[\u2010-\u2015\u2212]/g, '-')
+    .replace(/\s*-\s*/g, '-').replace(/\s+/g, '-').toUpperCase()
+  return CERTIFICATE_NUMBER_PATTERN.test(s) ? s : null
+}
+
+/** What a verification by number may answer. Never an id, an e-mail or a full name. */
+export type NumberVerification =
+  | { outcome: 'invalid' | 'rate_limited' | 'unavailable' | 'unknown' | 'not-valid' }
+  | {
+      outcome: 'valid'
+      facts: {
+        certificateNumber: string | null
+        courseTitle: string | null
+        issuedAt: string | null
+        holderName: string | null
+        status: 'valid'
+      }
+    }

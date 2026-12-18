@@ -160,20 +160,26 @@ describe('UAT-ACCESS-01 certificate gate', () => {
     expect(page).toContain('resolveCertificateEligibility')
     expect(page).toMatch(/if \(!eligibility\.eligible\)/)
 
+    // CX-RAPID-09 split the resolver in two: assessment.ts reads the evidence,
+    // lib/certificates/eligibility.ts decides from it. The claim is unchanged.
     const assess = stripTs(read('lib/learn/assessment.ts'))
     expect(assess).toContain('lesson_progress')
     expect(assess).toContain('quiz_attempts')
+    const rule = stripTs(read('lib/certificates/eligibility.ts'))
     // Incomplete learner is refused.
-    expect(assess).toMatch(/completedLessons < totalLessons/)
-    expect(assess).toMatch(/lessons_incomplete/)
+    expect(rule).toMatch(/completedLessons < totalLessons/)
+    expect(rule).toMatch(/lessons_incomplete/)
     // A course with no lessons cannot mint one.
-    expect(assess).toMatch(/totalLessons === 0/)
+    expect(rule).toMatch(/totalLessons === 0/)
   })
 
+  // CX-RAPID-09 (CER-06): the page used to INSERT during a GET. It now only
+  // reads; the one insert lives in the issuance core, after the verdict.
   it('creates the certificate only after every completion check', () => {
-    const s = src()
-    const verdictAt = s.search(/if \(!eligibility\.eligible\)/)
-    const insertAt  = s.search(/\.from\(\s*['"`]certificates['"`]\s*\)[\s\S]{0,200}\.insert/)
+    expect(src(), 'the certificate page writes again').not.toMatch(/\.insert\(/)
+    const issue = stripTs(read('lib/certificates/issue.ts'))
+    const verdictAt = issue.search(/if \(!verdict\.eligible\)/)
+    const insertAt  = issue.search(/\.from\(\s*['"`]certificates['"`]\s*\)[\s\S]{0,200}\.insert/)
     expect(verdictAt).toBeGreaterThan(-1)
     expect(insertAt).toBeGreaterThan(verdictAt)
   })

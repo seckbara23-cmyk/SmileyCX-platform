@@ -5,9 +5,8 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { CheckCircle, ChevronLeft, ChevronRight, Loader2, Award, Star } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { submitQuizAnswers } from '@/app/actions/quiz'
-import { PILOT_MODE } from '@/lib/pilot'
 import type { QuizSubmitResult } from '@/app/actions/quiz'
 import DragMatchQuestion, { type DragMatchOptions } from '@/components/quiz/DragMatchQuestion'
 
@@ -61,6 +60,10 @@ export default function ModuleQuizPage() {
 
   const courseSlug = params.courseSlug as string
   const moduleId   = params.moduleId   as string
+  // CX-RAPID-09 LIV-01: a lesson warm-up is addressed by its own id
+  // (`?quiz=`), because this route serves the MODULE quiz first and a module
+  // carrying both never showed its warm-up. Checked below against the module.
+  const requestedQuizId = useSearchParams()?.get('quiz') ?? null
 
   const [loading,          setLoading]          = useState(true)
   const [moduleTitle,      setModuleTitle]       = useState('')
@@ -84,6 +87,8 @@ export default function ModuleQuizPage() {
   // QUIZ-1A forward resolution for a lesson-scoped formative quiz.
   const [quizLessonId,     setQuizLessonId]      = useState<string | null>(null)
   const [nextInModule,     setNextInModule]      = useState<string | null>(null)
+  // A warm-up on the module's last lesson continues to the module quiz.
+  const [moduleHasOwnQuiz, setModuleHasOwnQuiz]  = useState(false)
 
   const loadData = useCallback(async () => {
     const { data: course } = await supabase
@@ -136,25 +141,6 @@ export default function ModuleQuizPage() {
       if (nextLessons[0]) setNextModFirst({ modId: nextMod.id, lessonId: nextLessons[0].id })
     }
 
-    if (!PILOT_MODE) {
-      const { data: { user } } = await supabase.auth.getUser()
-      if (user) {
-        const { data: attempt } = await supabase
-          .from('quiz_attempts')
-          .select('id')
-          .eq('user_id', user.id)
-          .eq('module_id', resolvedId)
-          .eq('passed', true)
-          .limit(1)
-          .maybeSingle()
-        if (attempt) setAlreadyPassed(true)
-      }
-    }
-    try {
-      const s = localStorage.getItem(`quiz-${resolvedId}`)
-      if (s && JSON.parse(s).passed) setAlreadyPassed(true)
-    } catch {}
-
     // Primary: module-level quiz (lesson_id = NULL, module_id = this module)
     const { data: modQuiz, error: quizErr } = await supabase
       .from('quizzes')
@@ -172,10 +158,27 @@ export default function ModuleQuizPage() {
       .maybeSingle()
 
     if (quizErr) console.error('[quiz]', quizErr.message, quizErr.code)
+    setModuleHasOwnQuiz(!!modQuiz)
+
+    // LIV-01: an explicitly requested warm-up wins, but only one that hangs off
+    // a lesson of THIS module (or is this module's quiz). Anything else falls
+    // back to the module quiz rather than serving a quiz from elsewhere.
+    let requested: typeof modQuiz = null
+    if (requestedQuizId && /^[0-9a-f-]{36}$/i.test(requestedQuizId)) {
+      const { data: rq } = await supabase
+        .from('quizzes')
+        .select('id, title, passing_score, randomize_questions, randomize_options, lesson_id, module_id')
+        .eq('id', requestedQuizId)
+        .maybeSingle()
+      const inModule = !!rq && (
+        (rq.lesson_id && curLessons.some((l: LessonMeta) => l.id === rq.lesson_id))
+        || rq.module_id === resolvedId)
+      if (rq && inModule) requested = rq
+    }
 
     // Fallback: lesson-attached quiz — any quiz whose lesson_id belongs to
     // this module (covers quizzes created with the "lesson" attachment option)
-    let quizData = modQuiz
+    let quizData = requested ?? modQuiz
     if (!quizData) {
       const lessonIds = curLessons.map((l: LessonMeta) => l.id)
       if (lessonIds.length > 0) {
@@ -208,6 +211,29 @@ export default function ModuleQuizPage() {
         setNextInModule(at >= 0 ? (curLessons[at + 1]?.id ?? null) : null)
       }
 
+      // CX-RAPID-09: "already passed" is a fact about THIS quiz, read where the
+      // grader records it. It was read by `module_id`, which the warm-up shares,
+      // and only outside pilot mode, so production consulted the browser's
+      // storage alone. Identity decides now: a signed-in learner's attempts.
+      const { data: { user } } = await supabase.auth.getUser()
+      if (user) {
+        const { data: attempt } = await supabase
+          .from('quiz_attempts')
+          .select('id')
+          .eq('user_id', user.id)
+          .eq('quiz_id', quizData.id)
+          .eq('passed', true)
+          .limit(1)
+          .maybeSingle()
+        if (attempt) setAlreadyPassed(true)
+      } else {
+        try {
+          const key = quizData.lesson_id ? `quiz-lesson-${quizData.id}` : `quiz-${resolvedId}`
+          const s = localStorage.getItem(key)
+          if (s && JSON.parse(s).passed) setAlreadyPassed(true)
+        } catch {}
+      }
+
       const { data: qs, error: qsErr } = await supabase
         .from('quiz_questions')
         .select('id, question, options, order_index, question_type, question_image_url')
@@ -223,7 +249,7 @@ export default function ModuleQuizPage() {
     }
 
     setLoading(false)
-  }, [courseSlug, moduleId, supabase, router]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [courseSlug, moduleId, requestedQuizId, supabase, router]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { loadData() }, [loadData])
 
@@ -243,7 +269,8 @@ export default function ModuleQuizPage() {
     try {
       const result = await submitQuizAnswers({
         quizId:   quiz.id,
-        moduleId: resolvedModId,
+        // A warm-up validates no module, so it is not recorded against one.
+        moduleId: quizLessonId ? null : resolvedModId,
         answers,
       })
 
@@ -257,7 +284,7 @@ export default function ModuleQuizPage() {
 
       try {
         localStorage.setItem(
-          `quiz-${resolvedModId}`,
+          quizLessonId ? `quiz-lesson-${quiz.id}` : `quiz-${resolvedModId}`,
           JSON.stringify({ passed: result.passed, score: result.score })
         )
       } catch {}
@@ -302,6 +329,8 @@ export default function ModuleQuizPage() {
   const isFormativeLessonQuiz = !!quizLessonId
   const formativeNextHref = nextInModule
     ? `/learn/${courseSlug}/${moduleId}/${nextInModule}`
+    : moduleHasOwnQuiz
+      ? `/learn/${courseSlug}/${moduleId}/quiz`
     : nextModFirst
       ? `/learn/${courseSlug}/${nextModFirst.modId}/${nextModFirst.lessonId}`
       : null
@@ -322,7 +351,7 @@ export default function ModuleQuizPage() {
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-2xl mx-auto px-4 py-7">
 
-          {alreadyPassed && !submitted && (
+          {alreadyPassed && !submitted && !isFormativeLessonQuiz && (
             <div className="mb-8 flex flex-wrap items-center gap-4 p-4 rounded-xl bg-success/10 border border-success/30">
               <div className="flex items-center gap-3 flex-1 min-w-0">
                 <Award className="w-5 h-5 text-success shrink-0" />
@@ -383,7 +412,7 @@ export default function ModuleQuizPage() {
                     {isFormativeLessonQuiz ? (
                       <li>• Cet exercice est un entra&icirc;nement&nbsp;: votre score ne bloque pas la suite du cours</li>
                     ) : (
-                      <li>• Vous devez obtenir au moins {requiredScore}&nbsp;% pour valider ce module</li>
+                      <li>• Obtenez au moins {requiredScore}&nbsp;% pour valider ce module. Le quiz ne bloque pas la suite du parcours</li>
                     )}
                     <li>• Vous pouvez recommencer le quiz autant de fois que n&eacute;cessaire</li>
                   </ul>
@@ -615,9 +644,23 @@ export default function ModuleQuizPage() {
                       ni la suite du cours ni votre certificat. Vous pouvez recommencer
                       ou continuer.
                     </p>
+                  ) : alreadyPassed ? (
+                    // QUI-01: an earlier attempt passed; a weaker retry never
+                    // takes the validation away (best result counts).
+                    <p className="mt-3 text-sm text-white/75">
+                      Cet essai n&apos;atteint pas {requiredScore}&nbsp;%, mais le module reste
+                      valid&eacute; gr&acirc;ce &agrave; votre meilleur r&eacute;sultat.
+                    </p>
                   ) : (
-                    <p className="mt-3 text-sm text-red-400">
-                      Vous devez obtenir au moins {requiredScore}&nbsp;% pour passer au module suivant.
+                    // QUI-01: this used to say, in red, that 80 % was needed
+                    // "to move on to the next module" while the button to do
+                    // exactly that stayed active. A module quiz is formative
+                    // (lib/learn/assessment.ts): it validates the module and
+                    // blocks nothing, and now it says so.
+                    <p className="mt-3 text-sm text-amber-300">
+                      Module pas encore valid&eacute;&nbsp;: il faut au moins {requiredScore}&nbsp;% pour le
+                      valider. Ce quiz est un entra&icirc;nement&nbsp;: votre score ne bloque pas la suite
+                      du parcours, et vous pourrez le refaire quand vous voulez.
                     </p>
                   )}
 
@@ -629,13 +672,13 @@ export default function ModuleQuizPage() {
                         Continuer <ChevronRight className="w-4 h-4" />
                       </Link>
                     )}
-                    {!isFormativeLessonQuiz && isPassed && nextModFirst && (
+                    {!isFormativeLessonQuiz && nextModFirst && (
                       <Link href={`/learn/${courseSlug}/${nextModFirst.modId}/${nextModFirst.lessonId}`}
                         className="flex items-center gap-2 px-5 py-2.5 bg-success text-white text-sm font-bold rounded-lg hover:opacity-90 transition-opacity">
                         Passer au module suivant <ChevronRight className="w-4 h-4" />
                       </Link>
                     )}
-                    {isPassed && isLastModule && hasFinalExam && (
+                    {!isFormativeLessonQuiz && isLastModule && hasFinalExam && (
                       <Link href={`/learn/${courseSlug}/final-exam`}
                         className="flex items-center gap-2 px-6 py-3 bg-gradient-to-r from-amber-600 to-amber-400 text-white text-sm font-bold rounded-lg hover:opacity-90 transition-opacity shadow-md shadow-amber-500/30">
                         <Star className="w-4 h-4" /> Passer l&apos;examen final
@@ -647,7 +690,11 @@ export default function ModuleQuizPage() {
                         <Award className="w-4 h-4" /> 🎉 Obtenir mon certificat
                       </Link>
                     )}
-                    <button onClick={handleRetry} className="text-sm text-primary hover:underline">
+                    {/* S2-16: was dark-blue link text on the dark page. */}
+                    <button
+                      onClick={handleRetry}
+                      className="inline-flex items-center gap-2 px-5 py-2.5 rounded-lg border border-white/40 bg-white/10 text-sm font-semibold text-white hover:bg-white/20 transition-colors"
+                    >
                       Recommencer le quiz
                     </button>
                   </div>

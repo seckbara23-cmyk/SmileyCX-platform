@@ -287,14 +287,20 @@ describe('XPA-4 — certificate issuance', () => {
   // The old gate demanded a pass on EVERY module quiz that happened to exist,
   // with no way for a course to say "I do not assess". That is what let a
   // 3-question lesson-scoped warm-up become a certification dependency. The
-  // ratified contract is: required lessons, plus a final exam ONLY when the
+  // ratified contract was: required lessons, plus a final exam ONLY when the
   // course opts in via `requires_final_exam`. Module quizzes gate nothing.
+  //
+  // CX-RAPID-09 (CER-06) replaced the opt-in: it was never turned on, so every
+  // course certified on lessons alone. A course with a final exam now always
+  // requires it, at 80 % or more; a course without one issues no certificate.
   const assess = read('lib/learn/assessment.ts')
+  const rule   = read('lib/certificates/eligibility.ts')
 
-  it('requires a passing attempt on the final exam when the course requires one', () => {
-    expect(assess).toMatch(/requires_final_exam/)
-    expect(assess).toMatch(/from\('quiz_attempts'\)[\s\S]{0,200}?\.eq\('passed', true\)/)
-    expect(assess).toMatch(/final_exam_not_passed/)
+  it('requires a final-exam attempt at or above the threshold whenever the course has an exam', () => {
+    expect(assess).toMatch(/from\('quiz_attempts'\)[\s\S]{0,200}?select\('score, max_score'\)/)
+    expect(rule).toMatch(/final_exam_below_threshold/)
+    expect(rule).toMatch(/final_exam_not_attempted/)
+    expect(rule).toMatch(/CERTIFICATE_MIN_EXAM_PERCENT = 80/)
   })
 
   it('module quizzes no longer gate certification (ratified B-2.3A)', () => {
@@ -310,16 +316,12 @@ describe('XPA-4 — certificate issuance', () => {
       .not.toMatch(/module_id/)
   })
 
-  it('a course that requires no exam is certified on lessons alone', () => {
-    expect(assess).toMatch(/if \(!requiresExam\)/)
-  })
-
-  it('requires_final_exam with NO exam attached fails closed', () => {
-    // The dangerous direction: a misconfigured flag must withhold a
-    // certificate, never mint one.
-    expect(assess).toMatch(/final_exam_missing/)
-    expect(assess).toMatch(/if \(!exam\)/)
-    expect(assess).toMatch(/refusing certificate/)
+  it('a course with NO final exam issues no certificate — lessons alone never certify', () => {
+    // The dangerous direction: a missing exam must withhold a certificate,
+    // never mint one. This was the CER-06 defect.
+    expect(rule).toMatch(/if \(!f\.finalExam\)/)
+    expect(rule).toMatch(/no_certificate_offer/)
+    expect(stripTsComments(assess)).not.toMatch(/requiresExam|requires_final_exam/)
   })
 
   it('PLATFORM_MODE has no say in eligibility', () => {

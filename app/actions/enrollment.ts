@@ -137,13 +137,13 @@ export async function enrollForFree(
 
   // TEMP_FREE_ACCESS: Guard — only available in pilot mode
   if (!FREE_ACCESS_MODE) {
-    return { error: 'Free enrollment is not available outside pilot mode.' }
+    return { error: 'L’inscription gratuite à cette formation n’est pas disponible.' }
   }
 
   // Validate courseId is a proper UUID
   const parsed = EnrollSchema.safeParse({ courseId })
   if (!parsed.success) {
-    return { error: 'Invalid course ID.' }
+    return { error: 'Formation introuvable.' }
   }
 
   // Verify the caller is authenticated using the user-scoped client
@@ -151,7 +151,7 @@ export async function enrollForFree(
   const {
     data: { user },
   } = await supabase.auth.getUser()
-  if (!user) return { error: 'Not authenticated.' }
+  if (!user) return { error: 'Connectez-vous pour continuer.' }
 
   // Use admin client for reads/writes — bypasses RLS INSERT restriction.
   // The service-role key lives only in SUPABASE_SERVICE_ROLE_KEY (no NEXT_PUBLIC_
@@ -167,7 +167,7 @@ export async function enrollForFree(
     .maybeSingle()
 
   if (!course) {
-    return { error: 'Course not found or not available.' }
+    return { error: 'Formation introuvable ou indisponible.' }
   }
 
   // Check for an existing enrollment record

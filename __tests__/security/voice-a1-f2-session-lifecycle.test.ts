@@ -391,7 +391,10 @@ describe('VOICE-A1 F-2 — the client lifecycle authority', () => {
 
   it('15. an unexpected provider disconnect still abandons; Terminer still completes', () => {
     const s = src()
-    expect(s).toMatch(/if \(endingRef\.current\) void finalize\('completed', false\)/)
+    // CX-RAPID-09 (VOC-07): a conversation the AGENT ends (its scenario or its
+    // duration cap is reached) is a completed try, like « Terminer ». Any other
+    // disconnect — network, provider outage — still abandons, and is not counted.
+    expect(s).toMatch(/if \(endingRef\.current \|\| details\.reason === 'agent'\) void finalize\('completed', false\)/)
     expect(s).toMatch(/else void finalize\('abandoned', true/)
   })
 
@@ -433,9 +436,16 @@ describe('VOICE-A1 F-2 — nothing adjacent moved', () => {
   })
 
   it('the provider integration is untouched — no agent, voice or endpointing change', () => {
-    const src = stripJs(read(ACTION))
-    expect(src).toMatch(/get-signed-url/)
-    for (const forbidden of ['agent_id:', 'voice_id', 'turn_timeout', 'vad_', 'first_message'])
-      expect(src, `${forbidden} appeared`).not.toContain(forbidden)
+    // XP-F2-01: the signed-URL call moved into the shared provider client; the ban
+    // on any agent, voice, endpointing or first-message override covers both files.
+    const provider = stripJs(read('lib/voice/elevenlabs.ts'))
+    expect(provider).toMatch(/get-signed-url/)
+    for (const forbidden of ['agent_id:', 'voice_id', 'turn_timeout', 'vad_', 'first_message', 'overrides'])
+      expect(stripJs(read(ACTION)), `${forbidden} appeared`).not.toContain(forbidden)
+    // The provider client READS agent_id from a conversation (to refuse another
+    // agent's conversation); it never writes an agent, a voice or an override.
+    for (const forbidden of ['voice_id', 'turn_timeout', 'vad_', 'first_message', 'overrides', 'conversation_config', '/agents'])
+      expect(provider, `${forbidden} appeared`).not.toContain(forbidden)
+    expect(provider).not.toMatch(/method:\s*'(POST|PATCH|PUT)'/)
   })
 })

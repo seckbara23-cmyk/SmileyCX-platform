@@ -89,6 +89,35 @@ export type AuditEventType =
   // A sweep that stops cannot report itself, so each finished run leaves this row, and
   // the admin page warns when the last one is too old. Counts only.
   | 'payment.reconciliation_sweep_finished'
+  // CX-RAPID-09 (ADM-17) — an operator re-sent a stored contact or quote request that
+  // the provider had not accepted. It concerns mail only: no access, no payment.
+  | 'prospect.request_resent'
+  // CX-RAPID-09 — certificate issuance by the learner's explicit action. A
+  // refusal records the rule's reasons; neither event changes course access.
+  // An administrator's override is audited by migration 069 in the database.
+  | 'certificate.issued'
+  | 'certificate.issuance_refused'
+  // CX-RAPID-09 B2B — enterprise orders (071). Every transition is ALSO written
+  // by the database itself in enterprise_license_events; these say who asked.
+  | 'enterprise.order_created'
+  | 'enterprise.payment_link_created'
+  | 'enterprise.payment_verification_requested'
+  | 'enterprise.order_paid'
+  | 'enterprise.payment_refused'
+  | 'enterprise.import_previewed'
+  | 'enterprise.import_committed'
+  | 'enterprise.license_transferred'
+  | 'enterprise.license_transfer_refused'
+  | 'enterprise.licenses_expired'
+  // XP-F2-01 — the learner's voice-processing consent and data rights.
+  | 'voice.consent_accepted'
+  | 'voice.consent_withdrawn'
+  | 'voice.data_deleted'
+  | 'voice.retention_purged'
+  // CX-RAPID-09 QUI-14 — an administrator allowed a learner more attempts at one
+  // final exam (migration 072). Raises a budget only: no attempt or score is
+  // deleted, and it changes nothing about who can read a course.
+  | 'assessment.attempts_granted'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'

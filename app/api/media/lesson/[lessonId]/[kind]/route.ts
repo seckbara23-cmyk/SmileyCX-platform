@@ -4,6 +4,7 @@ import { resolveCourseAccessById } from '@/lib/auth/course-access'
 import {
   PROTECTED_BUCKET, PROTECTED_FOLDERS, SIGNED_URL_TTL_SECONDS, signObject, type MediaKind,
 } from '@/lib/media/storage'
+import { pdfDownloadName } from '@/lib/media/download-name'
 
 /**
  * Protected lesson media delivery (XPA-8 W3 / F-2).
@@ -73,7 +74,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
   // not having even when the value is validated against an allowlist first.
   const { data: lesson, error } = await admin
     .from('lessons')
-    .select('id, video_object_path, pdf_object_path, subtitle_object_path, modules!inner(course_id)')
+    .select('id, title, video_object_path, pdf_object_path, subtitle_object_path, modules!inner(course_id)')
     .eq('id', lessonId)
     .maybeSingle()
 
@@ -114,8 +115,11 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
     )
   }
 
+  // LIV-09 / S2-15: a PDF downloads under its lesson's title rather than the
+  // internal object name. Video and subtitles stream, so they force nothing.
   const signed = await signObject(
     PROTECTED_BUCKET, objectPath, SIGNED_URL_TTL_SECONDS[mediaKind],
+    mediaKind === 'pdf' ? pdfDownloadName(lesson.title as string | null) : undefined,
   )
   if (!signed) return notFound()
 

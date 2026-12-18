@@ -17,8 +17,42 @@
  */
 import { SALES_TERMS_VERSION, TERMS_VERSION } from './versions'
 
-/** The version pair the checkout shows. One string because both texts move together at 1.0. */
+/**
+ * The version pair the checkout shows, CGU then CGV. A page shown at another
+ * pair is refused as stale, so bumping either text re-asks the boxes.
+ */
 export const CHECKOUT_TERMS_VERSION = `${TERMS_VERSION}+${SALES_TERMS_VERSION}`
+
+/**
+ * Box 2 — the express request for immediate access (CGV 7.1). ACH-07.
+ *
+ * ⚠️ AWAITING THE LAWYER'S TEXT. The client found this wording different from
+ * her reference text and from CGV art. 7.1 (the mention of the exceptions to
+ * the right of withdrawal is missing). The definitive wording comes from the
+ * lawyer and is NOT to be invented here. When it arrives:
+ *   1. replace this constant (keep `{scope}` where the course or the pack is named);
+ *   2. align CGV art. 7.1 in ./documents if the lawyer changes it too;
+ *   3. bump SALES_TERMS_VERSION and the CGV `version` (./versions, VERSION
+ *      HISTORY), so every order records which wording was accepted
+ *      (`payments.metadata.legal.cgv`) and open checkout pages are refused as stale;
+ *   4. update the pin in __tests__/legal/cx-rapid-09-ach-07-immediate-access-wording.test.tsx
+ *      and the box-2 regex in __tests__/legal/xp-launch-final-11-legal-checkout.test.tsx.
+ */
+export const IMMEDIATE_ACCESS_CONSENT_WORDING =
+  'Je demande expressément l’activation immédiate de mon accès {scope} dès la validation du paiement, '
+  + 'avant l’expiration éventuelle du délai légal de rétractation. Cette demande ne me prive pas des droits '
+  + 'que me reconnaît la législation sénégalaise (CGV, article 7.1).'
+
+/** What `{scope}` reads: one course, or the courses of a pack. */
+export const IMMEDIATE_ACCESS_SCOPE = {
+  course: 'à la formation',
+  pack:   'aux formations du pack',
+} as const
+
+/** Box 2 as shown at checkout. */
+export function immediateAccessConsentText(scope: keyof typeof IMMEDIATE_ACCESS_SCOPE): string {
+  return IMMEDIATE_ACCESS_CONSENT_WORDING.replace('{scope}', IMMEDIATE_ACCESS_SCOPE[scope])
+}
 
 /** What the browser sends: the three boxes and the version they were shown at. */
 export interface CheckoutConsent {

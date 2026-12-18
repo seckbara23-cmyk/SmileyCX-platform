@@ -101,6 +101,7 @@ export default async function AdminDashboardPage() {
                 amount: number
                 currency: string
                 method: string
+                provider?: string | null
                 created_at: string
                 profiles: { full_name: string | null; email: string } | null
                 courses: { title: string } | null
@@ -119,7 +120,9 @@ export default async function AdminDashboardPage() {
                     <p className="text-sm font-semibold text-dark">
                       {p.amount.toLocaleString('fr-FR')} FCFA
                     </p>
-                    <p className="text-xs text-cx-gray capitalize">{p.method.replace('_', ' ')}</p>
+                    {/* CX-RAPID-09: `method` is a placeholder 'card' on every PayTech order (the payer
+                        picks the instrument on PayTech's page), so show the provider, not « card ». */}
+                    <p className="text-xs text-cx-gray capitalize">{p.provider === 'paytech' ? 'PayTech' : p.method.replace('_', ' ')}</p>
                   </div>
                 </div>
               ))}

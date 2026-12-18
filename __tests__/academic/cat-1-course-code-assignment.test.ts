@@ -350,10 +350,10 @@ describe('CAT-1 — the database remains the final authority', () => {
                    '059_payment_column_select_security.sql',
                    '060_payment_completion_contract.sql',
                    '061_audit_log_privilege_hardening.sql',
-                   '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql','067_commercial_price_audit.sql']
+                   '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '066_voice_training_foundation.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '071_enterprise_orders.sql', '072_admin_support.sql']
     expect(files.filter(f => !LATER.includes(f))).toHaveLength(50)
     const nums = files.map(f => /^(\d{3})_/.exec(f)?.[1]).filter(Boolean).map(Number)
-    expect(Math.max(...nums)).toBe(67)  // XP-PAYTECH-P7 authored 067 (price audit); 066 is the voice slice, authored on its own branch
+    expect(Math.max(...nums)).toBe(72)  // CX-RAPID-09 authored 069 (certificate eligibility); 066 and 068 are authored on other branches
     expect(files.filter(f => f.startsWith('054'))).toEqual(['054_lesson_media_derived_source.sql'])
     expect(files.filter(f => f.startsWith('055'))).toEqual(['055_restrict_lesson_media_columns.sql'])
     expect(files.filter(f => f.startsWith('056'))).toEqual(['056_catalogue_display_order.sql'])
