@@ -462,8 +462,8 @@ describe('F-5.2 — migration numbering governance holds', () => {
                 '056_catalogue_display_order.sql', '057_v8_registry_reorder.sql',
                 '058_payment_provider_foundation.sql', '059_payment_column_select_security.sql',
                 '060_payment_completion_contract.sql', '061_audit_log_privilege_hardening.sql',
-                '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql'])
-    expect(Math.max(...nums)).toBe(67)  // XP-PAYTECH-P7 authored 067 (price audit); 066 is the voice slice, authored on its own branch
+                '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql'])
+    expect(Math.max(...nums)).toBe(69)  // CX-RAPID-09 authored 069 (certificate eligibility); 066 and 068 are authored on other branches
     // F-5.2's subject is publication accountability. None of the later
     // migrations may publish, unpublish, or re-flag a course behind its back.
     for (const later of f.filter(x => parseInt(x, 10) > 53)) {

@@ -6,6 +6,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { CertificatePDFDocument } from '@/lib/pdf/CertificatePDF'
 import { certificateVerifyUrl } from '@/lib/brand'
 import { certificateMediaHref } from '@/lib/media/storage'
+import { certificatePdfAssets } from '@/lib/certificates/assets'
 
 // Force Node.js runtime — @react-pdf/renderer does not run on Edge
 export const runtime = 'nodejs'
@@ -57,6 +58,8 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
     issuedAt:    cert.issued_at,
     // XPA-1: always the public academy domain, never the admin portal host.
     verifyUrl:   certificateVerifyUrl(cert.id as string),
+    // CX-RAPID-09 (CER-02): the official logo, and the signature once supplied.
+    ...certificatePdfAssets(),
   })
   const buffer = await renderToBuffer(doc as React.ReactElement)
 

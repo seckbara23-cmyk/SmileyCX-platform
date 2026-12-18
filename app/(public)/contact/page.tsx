@@ -3,16 +3,24 @@ import ContactForm from './ContactForm'
 import { Mail, Phone, MapPin } from 'lucide-react'
 import { CONTACT_PHONE, CONTACT_PHONE_HREF, CONTACT_LOCATION } from '@/lib/brand'
 import ContactEmailLink from '@/components/site/ContactEmailLink'
+import { cleanOffer, initialProspectKind } from '@/lib/prospects/request'
 
 export const metadata: Metadata = {
   title: 'Contact',
   description: 'Contactez XP Client Academy pour toute question sur nos formations en expérience client.',
 }
 
-interface Props { searchParams: Promise<{ service?: string }> }
+interface Props { searchParams: Promise<{ service?: string; offre?: string; type?: string }> }
+
+/** One query value, or nothing when it was repeated or absent. */
+const single = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
 
 export default async function ContactPage({ searchParams }: Props) {
-  const { service } = await searchParams
+  const params = await searchParams
+  const service = single(params.service)
+  const offre = single(params.offre)
+  // CX-RAPID-09 (ADM-17): « Demander un devis » lands on the quote form, with its fields.
+  const initialKind = initialProspectKind({ offre, type: single(params.type) })
 
   return (
     <div className="cx-section">
@@ -34,7 +42,7 @@ export default async function ContactPage({ searchParams }: Props) {
 
           {/* Form */}
           <div className="cx-card p-7">
-            <ContactForm defaultService={service} />
+            <ContactForm defaultService={service} initialKind={initialKind} offer={cleanOffer(offre)} />
           </div>
 
           {/* Sidebar */}

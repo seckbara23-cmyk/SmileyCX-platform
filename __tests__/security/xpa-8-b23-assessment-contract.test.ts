@@ -7,8 +7,8 @@
  * B-2.3's audit found the machinery built and the assessments absent. B-2.3A
  * adds the contract without authoring a single question:
  *
- *   * a certificate needs every required lesson, plus a passing final exam
- *     ONLY when the course sets `requires_final_exam`;
+ *   * a certificate needs every required lesson and a passing final exam
+ *     (CX-RAPID-09: 80 % or more, whenever the course has a final exam);
  *   * a final exam is a COURSE-scoped quiz — structural, server-derived;
  *   * final exams withhold answer-key material and allow three attempts;
  *   * formative quizzes keep full feedback and gate nothing;
@@ -132,7 +132,6 @@ vi.mock('@/lib/auth/course-access', () => ({
 const {
   resolveQuizContext,
   resolveCertificateEligibility,
-  courseRequiresFinalExam,
   FINAL_EXAM_MAX_ATTEMPTS,
 } = await import('@/lib/learn/assessment')
 const { submitQuizAnswers } = await import('@/app/actions/quiz')
@@ -339,71 +338,62 @@ describe('XPA-8 B-2.3A — three attempts on a final exam', () => {
 // CERTIFICATE ELIGIBILITY
 // ═══════════════════════════════════════════════════════════════════════════
 
-describe('XPA-8 B-2.3A — certificate eligibility', () => {
-  it('incomplete lessons → refused', async () => {
-    state.progressCount = { count: 0, error: null }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
+describe('XPA-8 B-2.3A → CX-RAPID-09 — certificate eligibility', () => {
+  // CX-RAPID-09 (CER-06 / QUI-13) changed the contract these cases pinned. They
+  // asserted that `requires_final_exam = false` certifies on lessons alone,
+  // which is exactly how a learner with no exam received a certificate: the
+  // flag was false for every course. The rule is now: a course offers a
+  // certificate when a final exam is attached to it, and the learner needs every
+  // lesson, a final-exam score of at least max(80, passing_score) and current
+  // access. The full matrix runs in __tests__/certificates/.
+  const facts = (o: Record<string, unknown> = {}) => {
+    ;(state as Record<string, unknown>).examLookup = true
+    state.modules = { data: [{ id: 'm1', lessons: [{ id: LESSON }] }], error: null }
+    state.examRow = { data: { id: EXAM, passing_score: 70 }, error: null }
+    Object.assign(state, o)
+  }
+
+  it('incomplete lessons → refused (no progress row read back)', async () => {
+    facts()
+    const e = await resolveCertificateEligibility(LEARNER, COURSE, { hasAccess: true })
     expect(e.eligible).toBe(false)
-    expect(e.reason).toBe('lessons_incomplete')
+    expect(e.reasons).toContain('lessons_incomplete')
   })
 
   it('a course with no lessons cannot be certified', async () => {
-    state.modules = { data: [], error: null }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
+    facts({ modules: { data: [], error: null } })
+    const e = await resolveCertificateEligibility(LEARNER, COURSE, { hasAccess: true })
     expect(e.eligible).toBe(false)
-    expect(e.reason).toBe('lessons_incomplete')
+    expect(e.reasons).toContain('lessons_incomplete')
     expect(e.totalLessons).toBe(0)
   })
 
-  it('requires_final_exam = false → lessons alone certify (today\'s contract)', async () => {
-    state.courseRow = { data: { requires_final_exam: false }, error: null }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
-    expect(e.eligible).toBe(true)
+  it('a course with NO final exam issues no certificate — whatever requires_final_exam says', async () => {
+    facts({ examRow: { data: null, error: null } })
+    const e = await resolveCertificateEligibility(LEARNER, COURSE, { hasAccess: true })
+    expect(e.eligible, 'a course without an exam minted a certificate').toBe(false)
+    expect(e.reasons).toEqual(['no_certificate_offer'])
   })
 
-  it('requires_final_exam = true with NO exam → FAILS CLOSED', async () => {
-    state.courseRow = { data: { requires_final_exam: true }, error: null }
-    ;(state as Record<string, unknown>).examLookup = true
-    state.examRow = { data: null, error: null }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
-    expect(e.eligible, 'a misconfigured flag minted a certificate').toBe(false)
-    expect(e.reason).toBe('final_exam_missing')
+  it('the resolver no longer reads requires_final_exam at all', () => {
+    const body = stripJs(read('lib/learn/assessment.ts'))
+      .slice(stripJs(read('lib/learn/assessment.ts')).indexOf('export async function resolveCertificateEligibility'))
+    expect(body).not.toMatch(/requires_final_exam/)
+    expect(body).not.toMatch(/from\('courses'\)/)
   })
 
-  it('exam present, not passed → refused, and points at the exam', async () => {
-    state.courseRow = { data: { requires_final_exam: true }, error: null }
-    ;(state as Record<string, unknown>).examLookup = true
-    state.examRow = { data: { id: EXAM }, error: null }
-    state.passRow = { data: null, error: null }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
-    expect(e.eligible).toBe(false)
-    expect(e.reason).toBe('final_exam_not_passed')
-    expect(e.examQuizId).toBe(EXAM)
-  })
-
-  it('exam present and passed, lessons complete → eligible', async () => {
-    state.courseRow = { data: { requires_final_exam: true }, error: null }
-    ;(state as Record<string, unknown>).examLookup = true
-    state.examRow = { data: { id: EXAM }, error: null }
-    state.passRow = { data: { id: 'attempt-1' }, error: null }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
-    expect(e.eligible).toBe(true)
-  })
-
-  it('a pass endures — best passing result, never revoked by a later failure', () => {
-    // The lookup asks only whether ANY passed attempt exists; it never reads
-    // the most recent one.
+  it('a pass endures — the best score counts, judged against today\'s threshold, never the stored flag', () => {
     const src = stripJs(read('lib/learn/assessment.ts'))
     const body = src.slice(src.indexOf('export async function resolveCertificateEligibility'))
-    expect(body).toMatch(/\.eq\('passed', true\)/)
-    expect(body).not.toMatch(/order\(['"]created_at/)
+    expect(body).toMatch(/select\('score, max_score'\)/)
+    expect(body).not.toMatch(/\.eq\('passed', true\)/)
   })
 
   it('a lookup failure refuses rather than certifying', async () => {
-    state.progressCount = { count: null, error: { message: 'boom' } }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
+    facts({ examRow: { data: null, error: { message: 'boom' } } })
+    const e = await resolveCertificateEligibility(LEARNER, COURSE, { hasAccess: true })
     expect(e.eligible).toBe(false)
-    expect(e.reason).toBe('lookup_failed')
+    expect(e.reasons).toEqual(['lookup_failed'])
   })
 
   it('access is NOT decided here — the caller asks the seam first', () => {
@@ -412,31 +402,6 @@ describe('XPA-8 B-2.3A — certificate eligibility', () => {
     expect(body).not.toMatch(/resolveCourseAccess/)
     expect(stripJs(read('app/(platform)/certificate/[courseSlug]/page.tsx')))
       .toMatch(/resolveCourseAccess\(courseSlug\)/)
-  })
-})
-
-// ═══════════════════════════════════════════════════════════════════════════
-// THE MISSING COLUMN, BEFORE MIGRATION 047
-// ═══════════════════════════════════════════════════════════════════════════
-
-describe('XPA-8 B-2.3A — the flag column may not exist yet', () => {
-  it('42703 (undefined_column) reads as false — the pre-B-2.3 contract', async () => {
-    state.courseRow = { data: null, error: { code: '42703', message: 'column does not exist' } }
-    expect(await courseRequiresFinalExam(COURSE)).toBe(false)
-  })
-
-  it('…so eligibility still works before 047 is applied', async () => {
-    state.courseRow = { data: null, error: { code: '42703', message: 'column does not exist' } }
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
-    expect(e.eligible).toBe(true)
-  })
-
-  it('any OTHER error fails CLOSED', async () => {
-    state.courseRow = { data: null, error: { code: '08006', message: 'connection failure' } }
-    expect(await courseRequiresFinalExam(COURSE)).toBeNull()
-    const e = await resolveCertificateEligibility(LEARNER, COURSE)
-    expect(e.eligible).toBe(false)
-    expect(e.reason).toBe('lookup_failed')
   })
 })
 
@@ -461,7 +426,11 @@ describe('XPA-8 B-2.3A — the operating mode decides nothing academic', () => {
   it('the final-exam page reads a learner\'s pass in EVERY mode', () => {
     const s = stripJs(read('app/(learn)/learn/[courseSlug]/final-exam/page.tsx'))
     expect(s).not.toMatch(/PILOT_MODE/)
-    expect(s).toMatch(/\.eq\('passed', true\)/)
+    // CX-RAPID-09: a pass is the SCORE against the certificate threshold, not
+    // the stored flag (written at 70 %) and not a browser-stored one.
+    expect(s).toMatch(/select\('score, max_score'\)/)
+    expect(s).toMatch(/attemptMeetsThreshold/)
+    expect(s).not.toMatch(/localStorage\.getItem/)
   })
 })
 
