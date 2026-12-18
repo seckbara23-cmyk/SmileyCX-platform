@@ -262,7 +262,11 @@ if (existsSync('.env.local')) {
 //     * no PAYTECH_CALLBACK_BASE_URL — production notifications go to the
 //       canonical domain only (XP-PAYTECH-READY-01 E3);
 //     * CRON_SECRET is set whenever PayTech is configured, or the
-//       reconciliation sweep refuses to run and nothing reconciles.
+//       reconciliation sweep refuses to run and nothing reconciles;
+//     * PAYTECH_CHECKOUT_ENABLED is not 'true': PayTech checkout is retired.
+//       Payments already taken are still processed;
+//     * ENTERPRISE_PAYTECH_LINKS_ENABLED is not 'true': no new enterprise
+//       PayTech payment link either.
 //   everywhere else (preview, development, CI, local):
 //     * PAYTECH_MODE is never 'prod'; no PAYTECH_PROD_* credential exists;
 //       PAYTECH_ALLOW_PRODUCTION is not 'true'. Live money there would be a real
@@ -371,6 +375,32 @@ if (existsSync('.env.local')) {
   const checkoutEnabled = (env.PAYTECH_CHECKOUT_ENABLED ?? '').trim() === 'true'
   if (checkoutEnabled && !configured) {
     failures.push("PAYTECH_CHECKOUT_ENABLED='true' but PAYTECH_MODE is not set: checkout would offer a provider that cannot work.")
+  }
+
+  // ── PayTech checkout is retired in production ──
+  // No new PayTech sale may start in production, whatever the audience.
+  // Payments already taken are still
+  // settled: the IPN, the sweep and the admin checks read processing
+  // availability (PAYTECH_MODE, its keys, CRON_SECRET), never this switch.
+  // Reopening PayTech sales therefore takes a reviewed code change, not an
+  // environment variable.
+  if (isProduction && checkoutEnabled) {
+    failures.push(
+      "PAYTECH_CHECKOUT_ENABLED='true' in production, but PayTech checkout is retired.\n" +
+      '    Remove the variable (or set it to anything but true). Payments already taken are\n' +
+      '    still processed: keep PAYTECH_MODE, its keys and CRON_SECRET.',
+    )
+  }
+
+  // The same holds for enterprise (B2B) payment links. They are a second way to
+  // start a PayTech sale, behind their own switch, so production refuses that
+  // switch too, whether or not the enterprise feature is deployed yet.
+  if (isProduction && (env.ENTERPRISE_PAYTECH_LINKS_ENABLED ?? '').trim() === 'true') {
+    failures.push(
+      "ENTERPRISE_PAYTECH_LINKS_ENABLED='true' in production, but PayTech sales are retired.\n" +
+      '    Remove the variable (or set it to anything but true). Enterprise payments already\n' +
+      '    taken are still processed.',
+    )
   }
 
   // ── XP-PAYTECH-P2: who may buy (same rules as lib/payments/checkout-audience.ts) ──
