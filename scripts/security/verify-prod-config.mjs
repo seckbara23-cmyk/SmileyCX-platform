@@ -264,7 +264,9 @@ if (existsSync('.env.local')) {
 //     * CRON_SECRET is set whenever PayTech is configured, or the
 //       reconciliation sweep refuses to run and nothing reconciles;
 //     * PAYTECH_CHECKOUT_ENABLED is not 'true': PayTech checkout is retired.
-//       Payments already taken are still processed.
+//       Payments already taken are still processed;
+//     * ENTERPRISE_PAYTECH_LINKS_ENABLED is not 'true': no new enterprise
+//       PayTech payment link either.
 //   everywhere else (preview, development, CI, local):
 //     * PAYTECH_MODE is never 'prod'; no PAYTECH_PROD_* credential exists;
 //       PAYTECH_ALLOW_PRODUCTION is not 'true'. Live money there would be a real
@@ -387,6 +389,17 @@ if (existsSync('.env.local')) {
       "PAYTECH_CHECKOUT_ENABLED='true' in production, but PayTech checkout is retired.\n" +
       '    Remove the variable (or set it to anything but true). Payments already taken are\n' +
       '    still processed: keep PAYTECH_MODE, its keys and CRON_SECRET.',
+    )
+  }
+
+  // The same holds for enterprise (B2B) payment links. They are a second way to
+  // start a PayTech sale, behind their own switch, so production refuses that
+  // switch too, whether or not the enterprise feature is deployed yet.
+  if (isProduction && (env.ENTERPRISE_PAYTECH_LINKS_ENABLED ?? '').trim() === 'true') {
+    failures.push(
+      "ENTERPRISE_PAYTECH_LINKS_ENABLED='true' in production, but PayTech sales are retired.\n" +
+      '    Remove the variable (or set it to anything but true). Enterprise payments already\n' +
+      '    taken are still processed.',
     )
   }
 
