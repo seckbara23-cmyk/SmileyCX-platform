@@ -11,6 +11,14 @@ const nextConfig = {
       { protocol: 'https', hostname: 'images.unsplash.com' },
     ],
   },
+  // CX-RAPID-09 (CER-02): the certificate routes read the official logo and the
+  // optional scanned signature from public/brand on the server, so those files
+  // must travel with the functions that render certificates.
+  outputFileTracingIncludes: {
+    '/api/certificates/[id]/pdf':      ['./public/brand/**/*'],
+    '/api/certificates/[id]/download': ['./public/brand/**/*'],
+    '/certificates/[certificateId]':   ['./public/brand/**/*'],
+  },
 }
 
 export default nextConfig

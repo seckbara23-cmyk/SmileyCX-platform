@@ -36,10 +36,14 @@ describe('certificates: the CGU state the rule the platform applies', () => {
     expect(art6).toContain('reste valide après la fin de votre accès')
   })
 
-  it('matches the code: lessons first, the exam only when requires_final_exam is set', () => {
-    const src = read('lib/learn/assessment.ts')
+  // CX-RAPID-09 (CER-06): the code no longer reads requires_final_exam. Every
+  // course with a final exam requires it; a course without one issues no
+  // certificate. The CGU wording for exam-less courses is an owner decision
+  // recorded in the CX-RAPID-09 notes; this pins the code side only.
+  it('matches the code: every lesson, and the final evaluation wherever the course has one', () => {
+    const src = read('lib/certificates/eligibility.ts')
     expect(src).toContain('lessons_incomplete')
-    expect(src).toMatch(/if \(!requiresExam\)/)
+    expect(src).toMatch(/if \(!f\.finalExam\)/)
   })
 })
 
@@ -77,13 +81,16 @@ describe('identity: XP CLIENT SUARL is the entity, XP Client Consulting its bran
     }
   })
 
-  it('the footer shows the brand beside the entity; certificates keep the brand as issuer', async () => {
+  // CX-RAPID-09 (CER-02, client UAT): certificates name « XP Client Academy »
+  // as issuer. The footer and metadata keep the commercial brand.
+  it('the footer shows the brand beside the entity; certificates name XP Client Academy as issuer', async () => {
     const brand = await import('@/lib/brand')
     expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Consulting')
     expect(brand.BRAND_LEGAL_ENTITY).toBe('XP CLIENT SUARL')
+    expect(brand.CERTIFICATE_ISSUER_NAME).toBe('XP Client Academy')
     expect(read('components/layout/Footer.tsx')).toContain('© {year} {BRAND_LEGAL_NAME} — {BRAND_LEGAL_ENTITY}.')
-    expect(read('lib/pdf/CertificatePDF.tsx')).toContain('XP Client Consulting')
-    expect(read('app/(platform)/certificates/[certificateId]/CertificateView.tsx')).toContain('XP Client Consulting')
+    expect(read('lib/pdf/CertificatePDF.tsx')).toContain('CERTIFICATE_ISSUER_NAME')
+    expect(read('app/(platform)/certificates/[certificateId]/CertificateView.tsx')).toContain('CERTIFICATE_ISSUER_NAME')
   })
 })
 
