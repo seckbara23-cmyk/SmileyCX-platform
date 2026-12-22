@@ -1,8 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { renderToBuffer } from '@react-pdf/renderer'
-import React from 'react'
 import { createClient } from '@/lib/supabase/server'
-import { CertificatePDFDocument } from '@/lib/pdf/CertificatePDF'
+import { renderCertificatePdf } from '@/lib/pdf/render'
 import { certificateVerifyUrl } from '@/lib/brand'
 import { certificatePdfAssets, certificateFileName } from '@/lib/certificates/assets'
 import { isPubliclyVerifiable, type CertificateVerificationRow } from '@/lib/certificates/verification'
@@ -57,7 +55,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
   const courseTitle = (cert.courses as unknown as { title: string } | null)?.title ?? 'Formation XP Client Academy'
   const { logo, signature } = certificatePdfAssets()
 
-  const buffer = await renderToBuffer(React.createElement(CertificatePDFDocument, {
+  const buffer = await renderCertificatePdf({
     learnerName,
     courseTitle,
     certNumber: cert.certificate_number as string,
@@ -65,7 +63,7 @@ export async function GET(_req: NextRequest, { params }: RouteContext) {
     verifyUrl:  certificateVerifyUrl(cert.id as string),
     logo,
     signature,
-  }) as React.ReactElement)
+  })
 
   return new NextResponse(new Uint8Array(buffer), {
     status: 200,

@@ -1,9 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
-import { renderToBuffer } from '@react-pdf/renderer'
-import React from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { CertificatePDFDocument } from '@/lib/pdf/CertificatePDF'
+import { renderCertificatePdf } from '@/lib/pdf/render'
 import { certificateVerifyUrl } from '@/lib/brand'
 import { certificateMediaHref } from '@/lib/media/storage'
 import { certificatePdfAssets } from '@/lib/certificates/assets'
@@ -51,7 +49,7 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
   const learnerName = profile?.full_name || profile?.email || 'Apprenant'
 
   // Generate PDF buffer
-  const doc = React.createElement(CertificatePDFDocument, {
+  const buffer = await renderCertificatePdf({
     learnerName,
     courseTitle,
     certNumber:  cert.certificate_number,
@@ -61,7 +59,6 @@ export async function GET(req: NextRequest, { params }: RouteContext) {
     // CX-RAPID-09 (CER-02): the official logo, and the signature once supplied.
     ...certificatePdfAssets(),
   })
-  const buffer = await renderToBuffer(doc as React.ReactElement)
 
   // Upload to Supabase Storage
   const admin      = createAdminClient()
