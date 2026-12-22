@@ -19,6 +19,7 @@ import {
   type ExceptionSource,
 } from '@/lib/payments/payment-exceptions'
 import { sendPaymentConfirmation } from '@/lib/payments/payment-confirmation'
+import { notifyManagerOfPayment, type ManagerPaymentFacts } from '@/lib/notifications/manager'
 
 const log = createLogger('payments/reconcile')
 
@@ -507,6 +508,9 @@ async function decide(adapter: SettlementAdapter, row: PaymentRow, opts: Reconci
       // XP-LAUNCH-FINAL-11 (CGV art. 4.4): the learner's confirmation, once, on the fresh
       // completion only (`already_completed` returned above). It never throws.
       await sendPaymentConfirmation(row.id)
+      // CX-RAPID-09 (ADM-17): the manager hears of the sale, once, after it is committed.
+      // Same fresh-completion-only rule; it never throws and cannot change this outcome.
+      await notifyManagerOfPayment('order_completed', managerFacts(row))
       return { kind: 'completed', requiresReview: outcome.requiresReview }
     }
     case 'failed':
@@ -522,6 +526,8 @@ async function decide(adapter: SettlementAdapter, row: PaymentRow, opts: Reconci
         // alert goes out either way, because that record is there either way.
         const kept = await keep(row, 'provider_not_paid', opts)
         await sendPendingExceptionAlerts({ paymentId: row.id })
+        // CX-RAPID-09 (ADM-17): only this compare-and-set's winner gets here, once per payment.
+        await notifyManagerOfPayment('payment_failed', { ...managerFacts(row), outcome: settlement.outcome })
         if (!kept) return { kind: 'exception_unrecorded' }
         return { kind: settlement.outcome }
       }
@@ -615,4 +621,16 @@ export async function closeAfterManualReconciliationWith(
   if (!changed) return { kind: 'refused', reason: 'race' }
   await sendPendingExceptionAlerts({ paymentId: row.id })
   return { kind: 'closed', exceptionOpened: await hasOpenPaymentException(row.id) }
+}
+
+/** What the manager's notice may say about a payment: the product, the amount, the reference. */
+function managerFacts(row: PaymentRow): ManagerPaymentFacts {
+  return {
+    paymentId: row.id,
+    reference: row.reference,
+    amount:    row.amount,
+    currency:  row.currency,
+    courseId:  row.course_id,
+    packId:    row.pack_id ?? null,
+  }
 }

@@ -250,7 +250,10 @@ describe('XPA-1 — email branding', () => {
   })
 
   it('server actions fall back to the shared contact constant', () => {
-    for (const f of ['app/actions/waitlist.ts', 'app/(public)/contact/actions.ts']) {
+    // CX-RAPID-09 (ADM-17): the contact action no longer builds a fallback sender from
+    // the brand name on the old domain (that sender is gone); the contact procedure reads
+    // the shared constants for its error message instead.
+    for (const f of ['app/actions/waitlist.ts', 'lib/prospects/submit.ts']) {
       const src = read(f)
       expect(src).toMatch(/@\/lib\/brand/)
       expect(src).not.toMatch(/'bonjour@smileycx\.com'/)

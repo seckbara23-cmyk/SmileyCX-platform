@@ -5,6 +5,9 @@ import { createClient } from '@/lib/supabase/server'
 import { PILOT_MODE } from '@/lib/pilot'
 import ResendVerificationButton from './ResendVerificationButton'
 import { learnerAccessEndDates } from '@/lib/entitlements/access-end-dates'
+import { createAdminClient } from '@/lib/supabase/admin'
+import { evaluateCertificateEligibility, type CertificateVerdict } from '@/lib/certificates/eligibility'
+import IssueCertificateButton from '@/components/certificates/IssueCertificateButton'
 import type { Metadata } from 'next'
 
 /** One row of the learner-safe `my_course_access` view (migration 037). */
@@ -81,7 +84,8 @@ export default async function DashboardPage() {
     accessEnds,
     { data: certs },
     { data: completedRows },
-    passedAttempts,
+    { data: attemptRows },
+    { data: finalExamRows },
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     // The learner-safe view, NOT the entitlements table — that one is revoked
@@ -99,7 +103,7 @@ export default async function DashboardPage() {
     learnerAccessEndDates(user.id),
     supabase
       .from('certificates')
-      .select('id, certificate_number, issued_at, pdf_url, courses(title, slug)')
+      .select('id, certificate_number, issued_at, courses(title, slug)')
       .eq('user_id', user.id)
       .order('issued_at', { ascending: false }),
     supabase
@@ -107,11 +111,21 @@ export default async function DashboardPage() {
       .select('lesson_id')
       .eq('user_id', user.id)
       .eq('is_completed', true),
-    // Quiz results count toward progress only outside the pilot, exactly as
-    // before. Skipped entirely in pilot mode, so that mode makes no extra call.
-    PILOT_MODE
-      ? Promise.resolve(null)
-      : supabase.from('quiz_attempts').select('quiz_id').eq('user_id', user.id).eq('passed', true),
+    // CX-RAPID-09 (CER-06): the learner's attempts, in EVERY mode. The pilot
+    // used to skip them, so the dashboard declared a course « Terminée » and
+    // offered « Obtenir » on lessons alone. Quiz results still count toward
+    // the progress figures outside the pilot only, exactly as before.
+    supabase.from('quiz_attempts').select('quiz_id, score, max_score, passed').eq('user_id', user.id),
+    // Every course's final exam, in the same round trip. Structural data, read
+    // with the service role so RLS on quizzes cannot hide an exam and turn
+    // "not passed" into "no certificate offered".
+    createAdminClient()
+      .from('quizzes')
+      .select('id, course_id, passing_score, created_at')
+      .is('module_id', null)
+      .is('lesson_id', null)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true }),
   ])
 
   if (!profile) redirect('/login')
@@ -153,13 +167,34 @@ export default async function DashboardPage() {
       if (!finalExamByCourse.has(q.course_id)) finalExamByCourse.set(q.course_id, q.id)
     }
   }
-  const passedQuizIds = new Set(
-    ((passedAttempts?.data ?? []) as { quiz_id: string }[]).map(a => a.quiz_id),
-  )
+  type AttemptRow = { quiz_id: string; score: number | null; max_score: number | null; passed: boolean | null }
+  const attempts = (attemptRows ?? []) as AttemptRow[]
+  const passedQuizIds = new Set(attempts.filter(a => a.passed === true).map(a => a.quiz_id))
+
+  // ── CX-RAPID-09 (CER-06): the certificate CTA asks the shared rule ──────
+  // The same evaluateCertificateEligibility the issuance action applies, fed
+  // from rows already in hand: no extra wait.
+  const finalExamOf = new Map<string, { id: string; passingScore: number | null }>()
+  for (const q of (finalExamRows ?? []) as { id: string; course_id: string | null; passing_score: number | null }[]) {
+    if (q.course_id && !finalExamOf.has(q.course_id)) finalExamOf.set(q.course_id, { id: q.id, passingScore: q.passing_score })
+  }
+  const certificateVerdict = (courseId: string, totalLessons: number, completedLessons: number): CertificateVerdict => {
+    const exam = finalExamOf.get(courseId) ?? null
+    return evaluateCertificateEligibility({
+      // Only courses the learner may open reach this point.
+      hasAccess: true,
+      totalLessons,
+      completedLessons,
+      finalExam: exam,
+      attempts: exam
+        ? attempts.filter(a => a.quiz_id === exam.id).map(a => ({ score: a.score, maxScore: a.max_score }))
+        : [],
+    })
+  }
 
   const progressData = activeEnrollments.map(e => {
     if (!e.courses) {
-      return { enrollment: e, total: 0, completed: 0, percentage: 0, continueUrl: '/courses', nextStep: 'lesson' as NextStep }
+      return { enrollment: e, total: 0, completed: 0, percentage: 0, continueUrl: '/courses', nextStep: 'lesson' as NextStep, certificate: null }
     }
 
     const lessonIds = (e.courses.modules ?? []).flatMap(m =>
@@ -204,6 +239,17 @@ export default async function DashboardPage() {
       }
     }
 
+    // The final exam, never the lesson count, decides whether the certificate
+    // is next: a learner who finished the lessons without passing the exam at
+    // the required score is sent to the exam, in every mode.
+    const certificate = certificateVerdict(e.courses.id, lessonIdList.length, completedSet.size)
+    const lessonsDone = lessonIdList.length > 0 && lessonIdList.every(id => completedSet.has(id))
+    if (lessonsDone && certificate.offersCertificate && !certificate.examPassed
+        && (PILOT_MODE || nextStep === 'certificate')) {
+      smartContinueUrl = `/learn/${e.courses.slug}/final-exam`
+      nextStep = 'final-exam'
+    }
+
     const firstIncomplete = lessonIds.find(x => !completedSet.has(x.lessonId))
     const targetLesson    = firstIncomplete ?? lessonIds[0]
     const continueUrl = smartContinueUrl ?? (targetLesson
@@ -217,6 +263,7 @@ export default async function DashboardPage() {
       percentage: total > 0 ? Math.round((completed / total) * 100) : 0,
       continueUrl,
       nextStep,
+      certificate,
     }
   })
 
@@ -235,8 +282,16 @@ export default async function DashboardPage() {
   const firstName         = (profile.first_name || profile.full_name || profile.email).split(' ')[0]
   const emailVerified     = Boolean(user.email_confirmed_at)
   const accountStatus     = (profile.account_status as string | undefined) ?? 'active'
-  const inProgress        = progressData.filter(p => p.percentage < 100)
-  const completedCourses  = progressData.filter(p => p.percentage === 100)
+  // CX-RAPID-09 (CER-06): « Terminée » only when nothing stands between the
+  // learner and the end — for a course with a final exam, that exam passed at
+  // the required score (or a certificate already held).
+  const hasCertificate = (slug: string | undefined) => (certs ?? []).some(ct =>
+    (ct.courses as unknown as { slug: string } | null)?.slug === slug)
+  const isFinished = (p: (typeof progressData)[number]) =>
+    p.percentage === 100 && (!p.certificate || !p.certificate.offersCertificate
+      || p.certificate.examPassed || hasCertificate(p.enrollment.courses?.slug))
+  const inProgress        = progressData.filter(p => !isFinished(p))
+  const completedCourses  = progressData.filter(isFinished)
   const totalStepsDone    = progressData.reduce((n, p) => n + p.completed, 0)
 
   return (
@@ -314,7 +369,7 @@ export default async function DashboardPage() {
               </Link>
             </div>
             <div className="grid md:grid-cols-2 gap-3">
-              {inProgress.map(({ enrollment, total, completed: done, percentage, continueUrl, nextStep }) => {
+              {inProgress.map(({ enrollment, total, completed: done, percentage, continueUrl, nextStep, certificate }) => {
                 const c = enrollment.courses
                 if (!c) return null
 
@@ -355,6 +410,12 @@ export default async function DashboardPage() {
                         <div className="cx-progress-bar-fill" style={{ width: `${percentage}%` }} />
                       </div>
                     </div>
+                    {/* CER-06: say why the certificate is not there yet. */}
+                    {nextStep === 'final-exam' && certificate && !certificate.examPassed && (
+                      <p className="text-[11px] text-amber-700 -mt-1 mb-2.5">
+                        {certificate.messages.find(m => m.startsWith('Examen final'))}
+                      </p>
+                    )}
                     <Link
                       href={continueUrl}
                       className={`flex items-center justify-center gap-2 px-4 py-2 text-white font-semibold rounded-cx hover:opacity-90 transition-opacity text-sm w-full ${ctaClass}`}
@@ -376,7 +437,7 @@ export default async function DashboardPage() {
               <CheckCircle className="w-3.5 h-3.5 text-success" /> Formations terminées
             </h2>
             <div className="grid md:grid-cols-2 gap-3">
-              {completedCourses.map(({ enrollment, total, completed: done, continueUrl }) => {
+              {completedCourses.map(({ enrollment, total, completed: done, continueUrl, certificate }) => {
                 const c = enrollment.courses
                 if (!c) return null
                 const cert = (certs ?? []).find(ct => {
@@ -407,14 +468,14 @@ export default async function DashboardPage() {
                         >
                           <Award className="w-3.5 h-3.5" /> Certificat
                         </Link>
-                      ) : (
-                        <Link
-                          href={`/certificate/${c.slug}`}
-                          className="flex items-center gap-1.5 px-3 py-2 bg-success text-white font-semibold rounded-cx hover:bg-success/90 transition-colors text-sm"
-                        >
-                          <Award className="w-3.5 h-3.5" /> Obtenir
-                        </Link>
-                      )}
+                      ) : certificate?.eligible ? (
+                        // CER-01: a POST that answers on the spot, then opens the certificate.
+                        <IssueCertificateButton
+                          courseId={c.id}
+                          label="Obtenir"
+                          className="flex items-center gap-1.5 px-3 py-2 bg-success text-white font-semibold rounded-cx hover:bg-success/90 transition-colors text-sm disabled:opacity-60"
+                        />
+                      ) : null}
                     </div>
                   </div>
                 )
@@ -513,7 +574,7 @@ export default async function DashboardPage() {
             <div className="grid md:grid-cols-2 gap-3">
               {(certs ?? []).map((certRaw) => {
                 const cert = certRaw as unknown as {
-                  id: string; certificate_number: string; issued_at: string; pdf_url?: string | null
+                  id: string; certificate_number: string; issued_at: string
                   courses: { title: string; slug: string }
                 }
                 return (
@@ -542,17 +603,14 @@ export default async function DashboardPage() {
                       >
                         <ExternalLink className="w-3 h-3" /> Vérifier
                       </Link>
-                      {cert.pdf_url && (
-                        <a
-                          href={cert.pdf_url}
-                          download
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          className="flex items-center gap-1 px-3 py-1.5 bg-success/10 text-success text-xs font-semibold rounded-lg hover:bg-success/20 transition-colors"
-                        >
-                          PDF
-                        </a>
-                      )}
+                      {/* CER-03: always a real download, rendered on request. */}
+                      <a
+                        href={`/api/certificates/${cert.id}/download`}
+                        download
+                        className="flex items-center gap-1 px-3 py-1.5 bg-success/10 text-success text-xs font-semibold rounded-lg hover:bg-success/20 transition-colors"
+                      >
+                        PDF
+                      </a>
                     </div>
                   </div>
                 )
