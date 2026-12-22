@@ -172,11 +172,11 @@ function providerSays(name: 'running' | 'paid', patch: Record<string, unknown> =
   })
 }
 
-/** An attempt OPENED 14 hours ago: a token stored, a hosted page handed out, nothing heard since. */
+/** An attempt OPENED 10 minutes ago: a token stored, a hosted page handed out, nothing heard since. */
 const openedAttempt = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: 'pay-open', user_id: USER_ID, course_id: COURSE_ID, amount: PRICE, currency: 'XOF', reference: REFERENCE,
   status: 'processing', provider: 'paytech', provider_mode: 'test', provider_token: TOKEN,
-  created_at: new Date(Date.now() - 14 * 60 * 60 * 1000).toISOString(),
+  created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
   metadata: { provider: 'paytech', checkoutUrl: STORED_URL },
   courses: { slug: 'formation-test', title: 'Formation test PayTech' },
   ...over,
@@ -270,6 +270,12 @@ describe('XP-LAUNCH-04 · B1 — the read-only resume lookup', () => {
     expect(json).not.toContain(TOKEN)
     expect(json).not.toContain('paytech.sn')
     expect(json).not.toContain('checkoutUrl')
+  })
+
+  it('an expired hosted page is not resumable', async () => {
+    const { inflightPaytechAttempts } = await import('@/lib/payments/paytech-resume')
+    db.inflight = [openedBictorysAttempt({ created_at: new Date(Date.now() - 31 * 60 * 1000).toISOString() })]
+    expect((await inflightPaytechAttempts(USER_ID))?.[0]).toMatchObject({ reference: REFERENCE, resumable: false })
   })
 
   it('a missing or foreign stored URL is not resumable', async () => {

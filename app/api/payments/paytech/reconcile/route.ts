@@ -222,7 +222,7 @@ export async function GET(req: Request) {
   // ── 3. closed attempts that may have been paid afterwards, and completed ones the
   // provider may have gone back on ──
   // Only for a provider whose contract is confirmed: without one the answer could only be
-  // `unknown`. Bictorys' is not confirmed until the sandbox establishes the gross amount.
+  // `unknown`.
   const recheckProviders = [
     ...(PAYTECH_SETTLEMENT_CONTRACT !== null ? ['paytech'] : []),
     ...(BICTORYS_SETTLEMENT_CONTRACT !== null ? ['bictorys'] : []),

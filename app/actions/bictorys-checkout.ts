@@ -24,10 +24,12 @@ import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { resolveCourseAccessById } from '@/lib/auth/course-access'
 import {
+  BICTORYS_CLOSE_AFTER_MS,
   BICTORYS_CURRENCY,
   BICTORYS_MIN_AMOUNT,
   BICTORYS_TIMEOUT_MS,
   BictorysApiError,
+  bictorysLinkResumable,
   createHostedCharge,
   isValidBictorysRedirectUrl,
 } from '@/lib/payments/bictorys/client'
@@ -95,6 +97,7 @@ const MSG = {
   packOwned:    'Vous avez déjà accès à toutes les formations de ce pack.',
   packAck:      'Ce pack contient une formation que vous possédez déjà. Elle n’est ni remboursée ni remplacée : confirmez avoir lu l’avertissement avant de payer.',
   packAckChanged: 'Les formations que vous possédez ont changé depuis l’affichage de cette page. Rechargez-la et relisez l’avertissement avant de payer.',
+  linkExpired:  'Votre page de paiement a expiré et nous n’avons reçu aucun paiement. Par sécurité, vous pourrez en ouvrir une nouvelle à partir de {heure}. Si vous venez de payer, votre accès s’activera automatiquement.',
   consent:      'Cochez les trois cases (conditions générales, accès immédiat et âge) avant de payer.',
   consentStale: 'Les conditions ont été mises à jour depuis l’affichage de cette page. Rechargez-la et relisez-les avant de payer.',
 } as const
@@ -313,9 +316,10 @@ export async function startPackCheckout(input: {
  *   never opened, young  → « en cours d'initialisation »
  *   never opened, stale  → closed (it cannot have been paid), then null
  *   paid                 → the learner goes in
- *   failed / cancelled   → null
+ *   failed / cancelled / expired → null
  *   pending              → a Bictorys attempt of the same product: the same hosted page,
- *                          `resumed`; anything else (another product, a legacy PayTech
+ *                          `resumed`, or once it has expired, when a new one may be opened;
+ *                          anything else (another product, a legacy PayTech
  *                          page): refused with its reference
  *   unknown              → nothing opened, « en cours de vérification »
  */
@@ -345,11 +349,18 @@ async function settleInflight(
       return { accessUrl: opts.accessUrl }
     case 'failed':
     case 'cancelled':
+    case 'expired':
     case 'already_terminal':
       return null
     case 'pending': {
       if (!opts.sameProduct || row.provider !== 'bictorys') {
         return { error: opts.sameProduct ? MSG.verifying : (opts.otherInFlight ?? MSG.verifying), reference: row.reference }
+      }
+      if (!bictorysLinkResumable(row.created_at)) {
+        // The page is dead, but a mobile payment started on it may still be confirmed.
+        const reopens = new Date(new Date(row.created_at).getTime() + BICTORYS_CLOSE_AFTER_MS + 60_000)
+          .toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: 'Africa/Dakar' })
+        return { error: MSG.linkExpired.replace('{heure}', reopens), reference: row.reference }
       }
       const url = await storedCheckoutUrl(row.id)
       if (url) {

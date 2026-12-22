@@ -23,6 +23,7 @@ import {
 } from '@/lib/payments/bictorys/config'
 import {
   BictorysApiError,
+  bictorysLinkResumable,
   confirmBictorysStatus,
   createHostedCharge,
   isValidBictorysRedirectUrl,
@@ -33,6 +34,7 @@ import {
   type BictorysSettlementContract,
 } from '@/lib/payments/bictorys/settlement-contract'
 import {
+  BICTORYS_WEBHOOK_SECRET_HEADER,
   bictorysNotificationFingerprint,
   parseBictorysNotification,
   webhookSecretMatches,
@@ -237,7 +239,7 @@ describe('CX-BICTORYS-02 · the authoritative status read', () => {
   const NOW = Date.parse('2026-12-22T12:00:00Z')
   const HOUR = 60 * 60 * 1000
   const target = { reference: REF, openedAt: new Date(NOW - HOUR).toISOString() }
-  const old = { reference: REF, openedAt: new Date(NOW - 25 * HOUR).toISOString() }
+  const old = { reference: REF, openedAt: new Date(NOW - 2.5 * HOUR).toISOString() }
   const tx = (over: Record<string, unknown> = {}) => ({
     id: TX, status: 'succeeded', amount: 9900, currency: 'XOF', merchantReference: REF, paymentReference: REF, ...over,
   })
@@ -270,10 +272,10 @@ describe('CX-BICTORYS-02 · the authoritative status read', () => {
         expect(recorded.merchantFees, 'fees are beside the amount, not taken from it').toBeGreaterThan(0)
       }
     }
-    expect((await ask(SANDBOX.pendingMobileListedAs, { target: old }).run).outcome).toBe('pending')
+    expect((await ask(SANDBOX.pendingMobileListedAs).run).outcome).toBe('pending')
   })
 
-  it('a decline stays payable for a day, then closes; nothing listed is pending, never failed', async () => {
+  it('nothing closes while the link or a late mobile payment may still be paid; then a decline is failed, and silence expired', async () => {
     for (const status of ['failed', 'cancelled']) {
       expect((await ask([tx({ status })]).run).outcome, status).toBe('pending')
       expect((await ask([tx({ status })], { target: old }).run).outcome, status).toBe(status)
@@ -282,7 +284,17 @@ describe('CX-BICTORYS-02 · the authoritative status read', () => {
     for (const status of ['pending', 'processing']) {
       expect((await ask([tx({ status: 'failed' }), tx({ status })], { target: old }).run).outcome, status).toBe('pending')
     }
-    expect((await ask([], { target: old }).run).outcome).toBe('pending')
+    const almost = { ...old, openedAt: new Date(NOW - 2.5 * HOUR + 1000).toISOString() }
+    for (const [at, empty, declined] of [[target, 'pending', 'pending'], [almost, 'pending', 'pending'], [old, 'expired', 'failed']] as const) {
+      expect((await ask([], { target: at }).run).outcome).toBe(empty)
+      expect((await ask([tx({ status: 'failed' })], { target: at }).run).outcome).toBe(declined)
+    }
+  })
+
+  it('a link is offered again for 28 minutes: it works for 30', () => {
+    const at = (min: number) => bictorysLinkResumable(new Date(NOW - min * 60_000).toISOString(), NOW)
+    expect([at(0), at(27.9), at(28), at(31)]).toEqual([true, true, false, false])
+    expect(bictorysLinkResumable('', NOW)).toBe(false)
   })
 
   it('a decline followed by a payment on the same link is paid, once', async () => {
@@ -359,6 +371,13 @@ describe('CX-BICTORYS-02 · webhook authentication and parsing', () => {
     for (const bad of ['{', '[]', '"x"', JSON.stringify({ status: 'succeeded' }), JSON.stringify({ id: 'abc', merchantReference: REF }), JSON.stringify({ id: TX, status: 'succeeded' })]) {
       expect(parseBictorysNotification(bad), bad).toBeNull()
     }
+  })
+
+  it('reads the notification Bictorys itself delivered in the sandbox', () => {
+    const n = parseBictorysNotification(JSON.stringify(SANDBOX.webhook.body))
+    expect(n).toEqual({ transactionId: SANDBOX.webhook.body.id, reference: 'SCX-SANDBOX-0006', referencesDisagree: false, currency: 'XOF', hint: 'paid' })
+    expect(SANDBOX.webhook.headers).toContain(BICTORYS_WEBHOOK_SECRET_HEADER)
+    expect(SANDBOX.webhook.headers).not.toContain('x-webhook-signature')
   })
 
   it('fingerprints exactly what was delivered, keyed with the secret', () => {

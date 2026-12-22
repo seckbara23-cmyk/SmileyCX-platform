@@ -55,6 +55,7 @@ const NOTICE: Record<string, string> = {
   verify_already_completed: 'Ce paiement était déjà confirmé.',
   verify_failed:            'PayTech indique un échec : le paiement est clôturé.',
   verify_cancelled:         'PayTech indique une annulation : le paiement est clôturé.',
+  verify_expired:           'Aucun paiement reçu et page de paiement expirée : la commande est clôturée.',
   verify_already_terminal:  'Ce paiement était déjà clôturé. Si PayTech le dit réglé, une anomalie a été ouverte : voir la file des anomalies.',
   verify_pending:           'PayTech indique un paiement en attente. Le statut du paiement n’a pas changé ; un dossier le concernant a pu changer d’état (voir la file des anomalies).',
   verify_unknown:           'PayTech n’a pas pu donner de réponse exploitable (contrat de statut non confirmé, service injoignable ou état inconnu). Le statut du paiement n’a pas changé ; un dossier a pu être ouvert (voir la file des anomalies).',

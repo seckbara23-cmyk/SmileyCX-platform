@@ -261,7 +261,7 @@ export async function attemptsClosedByAPerson(columns: string, limit: number, pr
 
 /**
  * Move an OPENED payment to a terminal non-paid state, because the provider
- * reliably said it failed or was cancelled.
+ * reliably said it failed, was cancelled, or can no longer be paid.
  *
  * Compare-and-set on `status IN (pending, processing)`: a completed, refunded
  * or already-closed payment is never touched, so an out-of-order cancellation
@@ -270,7 +270,7 @@ export async function attemptsClosedByAPerson(columns: string, limit: number, pr
  */
 export async function recordTerminalFailure(opts: {
   providerToken: string
-  status: 'cancelled' | 'failed'
+  status: 'cancelled' | 'failed' | 'expired'
   failureReason: string
 }): Promise<{ changed: boolean }> {
   if (!(await paymentDatabaseAuthority()).allowed) return { changed: false }

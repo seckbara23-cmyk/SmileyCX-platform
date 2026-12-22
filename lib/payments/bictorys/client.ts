@@ -21,7 +21,8 @@ import type { EnvLike, ProviderMode } from '@/lib/payments/paytech-config'
  *     id: the transaction exists only once the customer chooses a payment method;
  *   * one link can carry SEVERAL transactions. It stays payable after a declined
  *     card, and even after a successful payment;
- *   * a mobile payment that is still pending is absent from the list.
+ *   * a mobile payment that is still pending is absent from the list;
+ *   * a link answers « Already expired » 30 minutes after it was created.
  * So a payment is judged on every transaction carrying our reference, never on one.
  */
 
@@ -35,12 +36,23 @@ export const BICTORYS_MIN_AMOUNT = 100
 
 /** Far more transactions than one order can carry; a full page is refused, never half-read. */
 export const BICTORYS_LIST_PAGE_SIZE = 50
+/** How long a hosted link works (observed in the sandbox: open at 29.8 min, expired at 30.9). */
+export const BICTORYS_LINK_LIFETIME_MS = 30 * 60 * 1000
+/** The same link is offered again only while there is time left to pay on it. */
+export const BICTORYS_RESUME_WINDOW_MS = BICTORYS_LINK_LIFETIME_MS - 2 * 60 * 1000
 /**
- * How long a declined attempt is still treated as payable. The hosted page lets the
- * customer try again on the same link, so closing the order at the first decline would
- * strand the payment that follows it. After this, the attempt is closed as failed.
+ * When an unpaid attempt is over. Until the link expires the customer can still pay on
+ * it, even after a declined card, so nothing closes at the first decline. A mobile
+ * payment started in its last minute may then be pending, unlisted, for the two hours
+ * after which Bictorys documents a transaction as expired.
  */
-export const BICTORYS_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000
+export const BICTORYS_CLOSE_AFTER_MS = BICTORYS_LINK_LIFETIME_MS + 2 * 60 * 60 * 1000
+
+/** May the learner be sent back to the hosted page of an attempt opened at this time? */
+export function bictorysLinkResumable(openedAt: string, now: number = Date.now()): boolean {
+  const opened = Date.parse(openedAt)
+  return Number.isFinite(opened) && now - opened < BICTORYS_RESUME_WINDOW_MS
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REFERENCE_RE = /^[A-Za-z0-9_-]{6,64}$/
@@ -191,7 +203,8 @@ export const BICTORYS_SETTLEMENT_UNKNOWN_REASONS = [
 export type BictorysUnknownReason = (typeof BICTORYS_SETTLEMENT_UNKNOWN_REASONS)[number]
 
 export interface BictorysSettlement {
-  readonly outcome: 'paid' | 'failed' | 'cancelled' | 'pending' | 'unknown'
+  /** `expired`: the link is dead and nobody paid or tried to. */
+  readonly outcome: 'paid' | 'failed' | 'cancelled' | 'expired' | 'pending' | 'unknown'
   readonly reason: BictorysUnknownReason | null
   /**
    * Gross amount per the contract, when readable: the TOTAL of every succeeded
@@ -205,7 +218,7 @@ export interface BictorysSettlement {
 
 export interface ConfirmBictorysTarget {
   readonly reference: string
-  /** When the attempt was opened (payments.created_at): bounds the retry window. */
+  /** When the attempt was opened (payments.created_at): says when an unpaid one is over. */
   readonly openedAt: string
 }
 
@@ -247,8 +260,9 @@ function shapeOf(v: unknown, prefix = '', out: string[] = [], depth = 0): string
  *
  *   any succeeded                    → paid, for the total of the succeeded ones
  *   a word the contract does not map → unknown (a person looks)
- *   any pending, or none at all      → pending (a pending mobile payment is not listed)
- *   only failed / cancelled          → pending while the link may be retried, then that
+ *   any pending                      → pending
+ *   none, or only failed / cancelled → pending until the attempt is over
+ *                                      (BICTORYS_CLOSE_AFTER_MS), then expired or that
  */
 export async function confirmBictorysStatus(
   target: ConfirmBictorysTarget,
@@ -320,9 +334,10 @@ export async function confirmBictorysStatus(
   const strange = read.find(t => !known.includes(t.word))
   if (strange) return unknown('status_unrecognised', shapeOf(strange.tx))
 
-  const unpaid = (outcome: 'failed' | 'cancelled' | 'pending'): BictorysSettlement =>
+  const unpaid = (outcome: 'failed' | 'cancelled' | 'expired' | 'pending'): BictorysSettlement =>
     ({ outcome, reason: null, amount: null, currency: null, shape: null })
-  if (read.length === 0 || read.some(t => contract.pending.includes(t.word))) return unpaid('pending')
-  if ((opts.now ?? Date.now()) - openedAt < BICTORYS_RETRY_WINDOW_MS) return unpaid('pending')
+  if (read.some(t => contract.pending.includes(t.word))) return unpaid('pending')
+  if ((opts.now ?? Date.now()) - openedAt < BICTORYS_CLOSE_AFTER_MS) return unpaid('pending')
+  if (read.length === 0) return unpaid('expired')
   return unpaid(read.every(t => contract.cancelled.includes(t.word)) ? 'cancelled' : 'failed')
 }

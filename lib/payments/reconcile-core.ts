@@ -92,6 +92,8 @@ export type ReconcileResult =
   /** The provider reliably said the payment did not and cannot happen. */
   | { kind: 'failed' }
   | { kind: 'cancelled' }
+  /** The provider reliably said nobody paid, and the page can no longer be paid on. */
+  | { kind: 'expired' }
   /** Already closed by someone else — failed, cancelled, expired or refunded. */
   | { kind: 'already_terminal'; status: string }
   /** The provider reliably said: not paid yet, still payable. */
@@ -109,7 +111,7 @@ export type ReconcileResult =
 
 /** What a provider's authoritative status read answered, through its confirmed contract. */
 export interface ProviderSettlement {
-  readonly outcome: 'paid' | 'failed' | 'cancelled' | 'pending' | 'unknown'
+  readonly outcome: 'paid' | 'failed' | 'cancelled' | 'expired' | 'pending' | 'unknown'
   /** Set only when outcome is `unknown`. */
   readonly reason: string | null
   readonly amount: number | null
@@ -208,7 +210,7 @@ export async function reconcileWith(
   // payment's row lock: `watching` while in flight, `open` once closed.
   if (opts.hint === 'paid' && row.provider === adapter.provider && (
         result.kind === 'unknown' || result.kind === 'pending' || result.kind === 'ineligible'
-     || result.kind === 'failed' || result.kind === 'cancelled'
+     || result.kind === 'failed' || result.kind === 'cancelled' || result.kind === 'expired'
      // A transient refusal: the retry settles it, and the report must survive if none comes.
      || (result.kind === 'refused' && result.retryable && result.reason !== 'environment_refused')
      // Something else closed it while the provider was being asked.
@@ -301,7 +303,7 @@ async function decideClosed(adapter: SettlementAdapter, row: PaymentRow, opts: R
       // Closed here, still payable there: the learner could yet pay this attempt.
       if (hinted) detail = 'provider_says_pending'
       else signal = 'provider_pending'
-    } else if (settlement.outcome === 'failed' || settlement.outcome === 'cancelled') {
+    } else if (settlement.outcome === 'failed' || settlement.outcome === 'cancelled' || settlement.outcome === 'expired') {
       if (hinted) detail = `provider_says_${settlement.outcome}`
       // Only updates a record that already exists. An operator sees the answer, and from
       // a sweep the database keeps it only where an access decision rests on this attempt.
@@ -514,7 +516,8 @@ async function decide(adapter: SettlementAdapter, row: PaymentRow, opts: Reconci
       return { kind: 'completed', requiresReview: outcome.requiresReview }
     }
     case 'failed':
-    case 'cancelled': {
+    case 'cancelled':
+    case 'expired': {
       const { changed } = await recordTerminalFailure({
         providerToken: row.provider_token,
         status:        settlement.outcome,
@@ -527,7 +530,10 @@ async function decide(adapter: SettlementAdapter, row: PaymentRow, opts: Reconci
         const kept = await keep(row, 'provider_not_paid', opts)
         await sendPendingExceptionAlerts({ paymentId: row.id })
         // CX-RAPID-09 (ADM-17): only this compare-and-set's winner gets here, once per payment.
-        await notifyManagerOfPayment('payment_failed', { ...managerFacts(row), outcome: settlement.outcome })
+        // An abandoned checkout is not a failed payment: nobody tried to pay, so nobody is told.
+        if (settlement.outcome !== 'expired') {
+          await notifyManagerOfPayment('payment_failed', { ...managerFacts(row), outcome: settlement.outcome })
+        }
         if (!kept) return { kind: 'exception_unrecorded' }
         return { kind: settlement.outcome }
       }
@@ -603,6 +609,7 @@ export async function closeAfterManualReconciliationWith(
         break
       case 'failed':
       case 'cancelled':
+      case 'expired':
       case 'already_terminal':
         return { kind: 'resolved_by_provider', result }
       case 'ineligible':

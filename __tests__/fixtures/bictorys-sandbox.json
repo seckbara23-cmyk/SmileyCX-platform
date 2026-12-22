@@ -118,5 +118,45 @@
       "timestamp": "2026-12-22 20:45:08.489072"
     }
   },
-  "pendingMobileListedAs": []
+  "pendingMobileListedAs": [],
+  "linkLifetime": {
+    "openAtMinutes": 29.8,
+    "expiredAtMinutes": 30.9,
+    "expiredAnswer": {
+      "status": 408,
+      "details": "E400-32: Already expired"
+    }
+  },
+  "webhook": {
+    "query": "?status=succeeded",
+    "headers": [
+      "accept",
+      "content-type",
+      "user-agent",
+      "x-secret-key",
+      "x-webhook-version"
+    ],
+    "body": {
+      "eventType": null,
+      "id": "00000000-0000-4000-8000-000000000006",
+      "type": "payment",
+      "pspName": "card",
+      "paymentChannel": "Online",
+      "amount": 9900,
+      "merchantFees": 301.7,
+      "customerFees": 0,
+      "transactionFeeAmountHT": null,
+      "transactionFeeAmountTax": null,
+      "currency": "XOF",
+      "paymentReference": "SCX-SANDBOX-0006",
+      "settledAmount": 9900,
+      "settledCurrency": "XOF",
+      "merchantReference": "SCX-SANDBOX-0006",
+      "orderType": "flat",
+      "orderId": null,
+      "orderDetails": null,
+      "status": "succeeded",
+      "timestamp": "2026-12-22 21:33:40.850325"
+    }
+  }
 }

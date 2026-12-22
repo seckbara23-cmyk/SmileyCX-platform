@@ -43,7 +43,7 @@
  * interleave at STATEMENT granularity).
  */
 import { tickedCheckoutConsent } from '@/lib/legal/checkout-consent'
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -718,6 +718,12 @@ const reviewedForm = (e: { id: string; evidence_version?: number; evidence_finge
   ...(e.evidence_version === undefined ? {} : { evidenceVersion: String(e.evidence_version) }),
   evidenceCount: String(e.evidence_fingerprints.length + (e.provider_answers?.length ?? 0) + Math.max((e.provider_amounts?.length ?? 0) - 1, 0) + (e.evidence_overflow_at ? 1 : 0)),
 })
+
+// The engine runs inside this process and its queries resolve without ever reaching the event
+// loop. A slow machine then goes a minute without answering vitest, which gives the file up as
+// lost. One turn of the loop after every test keeps it reachable.
+const nextTurn = setImmediate
+afterEach(() => new Promise<void>(done => { nextTurn(done) }))
 
 // ── lifecycle ──────────────────────────────────────────────────────────────
 /** A fresh engine: schema, Supabase default ACLs, migrations 063, 064 and 065 WHOLE. */

@@ -534,7 +534,7 @@ async function webhook(txId: string, over: Record<string, unknown> = {}, opts: {
   const headers: Record<string, string> = { 'content-type': 'application/json' }
   if (opts.secret !== null) headers['x-secret-key'] = opts.secret ?? WHS
   const { POST } = await import('@/app/api/payments/bictorys/webhook/route')
-  const res = await POST(new Request('https://xp-preview.example.test/api/payments/bictorys/webhook', {
+  const res = await POST(new Request('https://xp-preview.example.test/api/payments/bictorys/webhook?status=succeeded', {
     method: 'POST', headers, body: opts.raw ?? webhookBody(txId, over),
   }))
   return { status: res.status, body: await res.json() as Record<string, unknown>, retryAfter: res.headers.get('retry-after') }
@@ -666,6 +666,12 @@ function productionLiveEnv() {
   vi.stubEnv('BICTORYS_LIVE_SECRET_KEY', LIVE_SEC)
   vi.stubEnv('BICTORYS_LIVE_WEBHOOK_SECRET', LIVE_WHS)
 }
+
+// The engine runs inside this process and its queries resolve without ever reaching the event
+// loop. A slow machine then goes a minute without answering vitest, which gives the file up as
+// lost. One turn of the loop after every test keeps it reachable.
+const nextTurn = setImmediate
+afterEach(() => new Promise<void>(done => { nextTurn(done) }))
 
 // ── lifecycle ──────────────────────────────────────────────────────────────
 /** A fresh engine: schema, Supabase default ACLs, migrations 063, 064 and 065 WHOLE. */
@@ -895,7 +901,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
 
   // ═══ A2–A3 failed and cancelled ══════════════════════════════════════════
   describe('A2–A3 the API says the payment did not happen', () => {
-    it.each([['failed', 'failed'], ['cancelled', 'cancelled']] as const)('A2/A3 %s: payable on the same link for a day, then closed with no access, and a NEW attempt may be opened', async (word, status) => {
+    it.each([['failed', 'failed'], ['cancelled', 'cancelled']] as const)('A2/A3 %s: payable on the same link while it lives, then closed with no access, and a NEW attempt may be opened', async (word, status) => {
       const opened = await checkout(user(L1), C1)
       const txId = opened.redirectUrl!.split('/').pop()!
       const first = await rowFor(txId)
@@ -906,8 +912,16 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await checkout(user(L1), C1)).toEqual({ redirectUrl: opened.redirectUrl, resumed: true, reference: first.reference })
       expect(chargeRequests()).toHaveLength(1)
 
-      // A day later it is over.
-      await age(txId, 25 * 60)
+      // Half an hour later the page is dead, but a mobile payment may still be confirmed:
+      // no page, no second order, and the time a new one may be opened.
+      await age(txId, 31)
+      const waiting = await checkout(user(L1), C1)
+      expect(waiting.redirectUrl).toBeUndefined()
+      expect(waiting).toMatchObject({ reference: first.reference, error: expect.stringMatching(/a expiré .* à partir de \d{2}:\d{2}/) })
+      expect(chargeRequests()).toHaveLength(1)
+
+      // Two hours after that it is over.
+      await age(txId, 151)
       expect(await webhook(txId, { status: word })).toMatchObject({ status: 200, body: { received: true, detail: status } })
       expect(await rowFor(txId)).toMatchObject({ status, failure_reason: `settlement_${status}` })
       expect(await counts()).toMatchObject({ completed: 0, entitlements: 0, enrollments: 0 })
@@ -922,6 +936,28 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(second.reference).not.toBe(first.reference)
       expect(chargeRequests().map(q => q.body!.merchantReference)).toEqual([first.reference, second.reference])
       expect(await counts()).toMatchObject({ payments: 2, entitlements: 0 })
+    })
+  })
+
+  describe('A3a an abandoned checkout', () => {
+    it('nobody paid: closed as expired once its page is dead, nobody is alerted, and a new checkout opens at once', async () => {
+      const txId = await startAndTx(user(L1))
+      B.tx.set(txId, [])
+      await age(txId, 60)
+      expect((await sweep()).body).toMatchObject({ checked: 1, pending: 1 })
+      await age(txId, 151)
+      const again = await checkout(user(L1), C1)
+      expect(again.error).toBeUndefined()
+      expect(await rowFor(txId)).toMatchObject({ status: 'expired', failure_reason: 'settlement_expired' })
+      expect(again.redirectUrl).not.toContain(txId)
+      expect(await exceptionFor(txId)).toBeNull()
+      expect(await counts()).toMatchObject({ payments: 2, completed: 0, entitlements: 0 })
+
+      // Paid after all, once closed: nothing is granted by itself, and a person is told.
+      api(txId, 'succeeded')
+      expect((await webhook(txId)).body.detail).toBe('already_terminal')
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'open' })
+      expect(await counts()).toMatchObject({ completed: 0, entitlements: 0 })
     })
   })
 
@@ -1270,7 +1306,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
 
     it.each([
       ['failed', 'close_refused_provider_says_pending', 'processing', 0],
-      ['failed', 'verify_failed', 'failed', 25 * 60],
+      ['failed', 'verify_failed', 'failed', 151],
       ['pending', 'close_refused_provider_says_pending', 'processing', 0],
       ['succeeded', 'close_refused_provider_says_paid', 'completed', 0],
     ] as const)('an administrator\'s close asks Bictorys first: API "%s" → %s, row %s (attempt %i minutes old)', async (word, notice, status, minutes) => {
@@ -1320,7 +1356,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect((await webhook(txId)).body.detail).toBe('completed')
       const other = await startAndTx(user(L2), C2)
       api(other, 'failed', { amount: PRICE_C2 })
-      await age(other, 25 * 60)
+      await age(other, 151)
       expect((await webhook(other, { status: 'failed', amount: PRICE_C2 })).body.detail).toBe('failed')
       await age(txId, 20)
       expect((await sweep()).status).toBe(200)

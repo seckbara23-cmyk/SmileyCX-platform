@@ -1,6 +1,6 @@
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { isValidBictorysRedirectUrl } from '@/lib/payments/bictorys/client'
+import { bictorysLinkResumable, isValidBictorysRedirectUrl } from '@/lib/payments/bictorys/client'
 import { IN_FLIGHT_STATUSES } from '@/lib/payments/payment-completion'
 import { createLogger } from '@/lib/logger'
 
@@ -38,7 +38,7 @@ export interface InflightPaytechAttempt {
   /** The order reference, the only identifier a learner is shown. */
   readonly reference: string
   readonly createdAt: string
-  /** A valid hosted-page URL is stored, so checkout can offer the same page again. */
+  /** A valid hosted page is stored and has not expired, so checkout can offer it again. */
   readonly resumable: boolean
 }
 
@@ -125,6 +125,7 @@ function toAttempt(row: Record<string, unknown>): InflightPaytechAttempt | null 
     createdAt:   String(row.created_at ?? ''),
     // Only whether it exists and is the provider's. The URL itself stays on the server.
     // Only a Bictorys hosted page is ever offered again; a legacy PayTech page never is.
-    resumable:   row.provider === 'bictorys' && isValidBictorysRedirectUrl(stored),
+    resumable:   row.provider === 'bictorys' && isValidBictorysRedirectUrl(stored)
+                 && bictorysLinkResumable(String(row.created_at ?? '')),
   }
 }

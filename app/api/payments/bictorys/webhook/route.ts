@@ -30,8 +30,12 @@ import { createLogger } from '@/lib/logger'
  *      reconciliation procedure decides. The notification's claimed status is
  *      only a hint for the exception record.
  *
- * Bictorys retries a non-200 answer three times (integration §6). A 503 asks for
- * that retry; the daily sweep and the admin « Vérifier » settle the rest.
+ * Bictorys appends `?status=…` to the configured URL. It is not authenticated apart from
+ * the header and says no more than the body, so it is never read.
+ *
+ * Seen in the sandbox: a 503 is retried, three attempts in all within about seven
+ * seconds, and a 404 never is. So a 503 covers a hiccup, not an outage. The sweep, the
+ * admin « Vérifier » and the learner's own return to checkout settle the rest.
  */
 
 export const runtime = 'nodejs'
@@ -54,6 +58,7 @@ function respond(result: ReconcileResult, claimedPaid: boolean) {
     case 'already_completed':    return ack('already_completed')
     case 'failed':               return ack('failed')
     case 'cancelled':            return ack('cancelled')
+    case 'expired':              return ack('expired')
     case 'already_terminal':     return ack('already_terminal')
     case 'pending':              // It says paid and the API does not show it yet: ask for the retry, not the daily sweep.
                                  return claimedPaid ? retry('unsettled:pending') : ack('unsettled:pending')

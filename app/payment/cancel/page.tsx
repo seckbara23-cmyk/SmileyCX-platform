@@ -107,8 +107,8 @@ function Resume({ attempts, canResume }: { attempts: InflightPaytechAttempt[]; c
             <strong className="text-dark">Aucun paiement n&apos;a été confirmé pour l&apos;instant</strong>
             {anyResumable ? (
               <>
-                , et votre session de paiement reste ouverte&nbsp;: vous pouvez la reprendre quand vous le
-                souhaitez, sans créer de nouvelle commande.
+                , et votre session de paiement reste ouverte une trentaine de minutes&nbsp;: vous pouvez la
+                reprendre sans créer de nouvelle commande.
               </>
             ) : (
               <>. Nous vérifions l&apos;état de votre paiement avant toute nouvelle commande.</>
