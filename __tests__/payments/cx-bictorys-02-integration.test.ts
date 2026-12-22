@@ -4,12 +4,11 @@
  *
  * ── SIMULATED ─────────────────────────────────────────────────────────────
  *
- * Every Bictorys response in this file is SIMULATED by a stubbed `fetch`. This is
- * NOT a sandbox test: it proves what OUR code and OUR database do with the answers
- * Bictorys documents, not what Bictorys actually answers. The settlement contract
- * in force is `null` (the gross-amount field is unconfirmed); the suite injects the
- * documented CANDIDATE contract to exercise the machinery, and runs with `null` to
- * prove the fail-closed default.
+ * Every Bictorys response in this file is SIMULATED by a stubbed `fetch`, in the shapes
+ * and with the behaviour observed in the Bictorys sandbox: a charge id and no transaction
+ * id, transactions listed by our reference, several on one link, a pending mobile payment
+ * absent from the list. The settlement contract is the one in force; some tests set it to
+ * `null` to prove that switching it off completes nothing.
  *
  * ── WHAT IS REAL AND WHAT IS NOT ──────────────────────────────────────────
  *
@@ -32,15 +31,11 @@
  * `next/navigation`, `next/cache`, the email sender (captured) and the read-only daily
  * commercial-integrity check.
  *
- * NOT PROVEN: Bictorys' real behaviour, which field of its answer is the gross amount,
- * live production state, two-session lock contention (PGlite has one connection, so
+ * NOT PROVEN: Bictorys' live
+ * behaviour, live production state, two-session lock contention (PGlite has one connection, so
  * concurrent handlers interleave at statement granularity).
  */
 import { tickedCheckoutConsent } from '@/lib/legal/checkout-consent'
-import {
-  BICTORYS_CANDIDATE_CONTRACT,
-  bictorysContractProblems,
-} from '@/lib/payments/bictorys/settlement-contract'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -97,8 +92,9 @@ const H = vi.hoisted(() => ({
   denyAdmin: false,
   emails: [] as { to: string; reference: string }[],
   confirmations: [] as { to: string; data: Record<string, unknown> }[],
-  /** The Bictorys contract the code under test sees. `null` is the real default. */
+  /** The Bictorys contract the code under test sees. Every test starts with the one in force. */
   bictorysContract: null as null | Record<string, unknown>,
+  bictorysContractInForce: null as null | Record<string, unknown>,
   /** The PayTech contract the code under test sees, for legacy PayTech rows. */
   paytechContract: null as null | Record<string, unknown>,
   /** Every statement any Supabase client ran: proves "no database read" where it matters. */
@@ -121,6 +117,7 @@ vi.mock('@/lib/logger', () => {
 })
 vi.mock('@/lib/payments/bictorys/settlement-contract', async (importOriginal) => {
   const orig = await importOriginal<Record<string, unknown>>()
+  H.bictorysContractInForce = orig.BICTORYS_SETTLEMENT_CONTRACT as Record<string, unknown>
   return { ...orig, get BICTORYS_SETTLEMENT_CONTRACT() { return H.bictorysContract } }
 })
 vi.mock('@/lib/payments/paytech-settlement-contract', async (importOriginal) => {
@@ -443,9 +440,9 @@ const B = {
   next: 0,
   /** Every request that reached the Bictorys stub, in order. */
   requests: [] as Recorded[],
-  /** transactionId → the merchantReference it was opened with */
+  /** chargeId (our provider_token) → the merchantReference it was opened with */
   refs: new Map<string, string>(),
-  /** transactionId → what GET /pay/v1/transactions/{id} answers; undefined makes the transport fail */
+  /** chargeId → the transactions its reference lists (one, or an array); undefined makes the transport fail */
   tx: new Map<string, unknown>(),
   /** The next charge request fails this way, once. */
   chargeFault: null as null | 'TimeoutError' | 'AbortError' | 'network',
@@ -471,18 +468,25 @@ function json(body: unknown, status = 200) {
   return new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
 }
 
-/** What GET /pay/v1/transactions/{id} answers, in the documented field names. SIMULATED. */
-function api(txId: string, status: string, over: Record<string, unknown> = {}) {
-  B.tx.set(txId, {
-    id: txId, status, amount: PRICE_C1, currency: 'XOF',
+/** The id of the n-th transaction made on a charge: never the charge's own. */
+const transactionOf = (chargeId: string, n = 1) => chargeId.replace(/^b1c70000/, `b1c7000${n}`)
+
+/** One transaction as Bictorys lists it. SIMULATED. */
+function transaction(txId: string, status: string, over: Record<string, unknown> = {}) {
+  return {
+    id: transactionOf(txId), status, amount: PRICE_C1, currency: 'XOF',
     merchantReference: B.refs.get(txId) ?? 'SCX-NONE', paymentReference: B.refs.get(txId) ?? 'SCX-NONE',
-    merchantFees: 0, customerFees: 0, paymentMeans: 'wave_money', ...over,
-  })
+    merchantFees: 0, customerFees: 0, pspName: 'wave_money', ...over,
+  }
+}
+function api(txId: string, status: string, over: Record<string, unknown> = {}) {
+  B.tx.set(txId, transaction(txId, status, over))
 }
 
 const chargeRequests = () => B.requests.filter(r => r.method === 'POST' && r.url === `${TEST_BASE}/pay/v1/charges`)
 const txRequests = (txId?: string) => B.requests.filter(r => r.method === 'GET'
-  && r.url.startsWith(`${TEST_BASE}/pay/v1/transactions/`) && (txId === undefined || r.url.endsWith(`/${txId}`)))
+  && r.url.startsWith(`${TEST_BASE}/pay/v1/transactions?`)
+  && (txId === undefined || new URL(r.url).searchParams.get('payment_reference') === B.refs.get(txId)))
 
 // ── helpers ────────────────────────────────────────────────────────────────
 type U = { id: string; email: string; email_confirmed_at: string | null }
@@ -519,7 +523,7 @@ async function setEnvironment(mode: 'live' | 'sandbox') {
 /** A webhook body as Bictorys documents it (setup-webhook). SIMULATED. */
 function webhookBody(txId: string, over: Record<string, unknown> = {}) {
   return JSON.stringify({
-    id: txId, status: 'succeeded', amount: PRICE_C1, currency: 'XOF',
+    id: transactionOf(txId), status: 'succeeded', amount: PRICE_C1, currency: 'XOF',
     merchantReference: B.refs.get(txId) ?? 'SCX-NONE', paymentReference: B.refs.get(txId) ?? 'SCX-NONE',
     paymentMeans: 'wave_money', ...over,
   })
@@ -694,7 +698,8 @@ async function resetWorld() {
 
   H.user = null; H.logs = []; H.rpcFaultFor = null; H.denyAdmin = false
   H.emails = []; H.confirmations = []; H.dbCalls = 0
-  H.bictorysContract = BICTORYS_CANDIDATE_CONTRACT as unknown as Record<string, unknown>
+  await import('@/lib/payments/bictorys/settlement-contract')
+  H.bictorysContract = H.bictorysContractInForce
   H.paytechContract = null
   B.next = 0; B.requests = []; B.refs = new Map(); B.tx = new Map(); B.chargeFault = null; B.duringCharge = null; B.forbidden = []
   P.statusCalls = []; P.status = new Map()
@@ -714,14 +719,18 @@ async function resetWorld() {
       }
       const id = txIdOf(++B.next)
       B.refs.set(id, String(body.merchantReference))
-      return json({ transactionId: id, redirectUrl: `https://checkout.test.bictorys.com/pay/${id}`, merchantReference: body.merchantReference }, 201)
+      return json({ type: 'CheckoutLinkObject', chargeId: id, link: `https://checkout.test.bictorys.com/pay/${id}`, opToken: 'op-token-harness' }, 202)
     }
-    if (method === 'GET' && u.startsWith(`${TEST_BASE}/pay/v1/transactions/`)) {
+    if (method === 'GET' && u.startsWith(`${TEST_BASE}/pay/v1/transactions?`)) {
       B.requests.push({ method, url: u, key, body: null })
-      const id = decodeURIComponent(u.slice(`${TEST_BASE}/pay/v1/transactions/`.length))
-      const s = B.tx.get(id)
+      const ref = new URL(u).searchParams.get('payment_reference')
+      const id = [...B.refs].find(([, r]) => r === ref)?.[0]
+      const s = id === undefined ? [] : B.tx.get(id)
       if (s === undefined) throw new TypeError('fetch failed')
-      return json(s)
+      if (Array.isArray(s)) return json(s)
+      // Observed in the sandbox: a pending mobile payment is not listed at all.
+      if ((s as { status?: string }).status === 'pending') return json([])
+      return json([s])
     }
     if (method === 'GET' && u.startsWith('https://paytech.sn/api/payment/get-status')) {
       const token = new URL(u).searchParams.get('token_payment') ?? ''
@@ -787,14 +796,11 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
 
   // ═══ A0 what the simulation rests on ═════════════════════════════════════
   describe('A0 the contracts', () => {
-    it('the contract in force is null; the injected one is the documented candidate, and it is well-formed', async () => {
-      const actual = await vi.importActual<typeof import('@/lib/payments/bictorys/settlement-contract')>(
-        '@/lib/payments/bictorys/settlement-contract')
-      expect(actual.BICTORYS_SETTLEMENT_CONTRACT).toBeNull()
-      expect(BICTORYS_CANDIDATE_CONTRACT.confirmedBy).toMatch(/SIMULATION ONLY/)
-      expect(bictorysContractProblems(BICTORYS_CANDIDATE_CONTRACT)).toEqual([])
-      expect(BICTORYS_CANDIDATE_CONTRACT.paid).not.toContain('authorized')
-      expect([...BICTORYS_CANDIDATE_CONTRACT.paid, ...BICTORYS_CANDIDATE_CONTRACT.pending]).not.toContain('reversed')
+    it('the contract in force is the sandbox-confirmed one, and it maps neither authorized nor reversed', () => {
+      const c = H.bictorysContract as { confirmedBy: string; paid: string[]; failed: string[]; pending: string[] }
+      expect(c.confirmedBy).toMatch(/sandbox/i)
+      expect([...c.paid, ...c.failed, ...c.pending]).not.toEqual(expect.arrayContaining(['authorized']))
+      expect([...c.paid, ...c.failed, ...c.pending]).not.toEqual(expect.arrayContaining(['reversed']))
     })
   })
 
@@ -859,8 +865,8 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
     })
   })
 
-  // ═══ A1b the real default: no contract ═══════════════════════════════════
-  describe('A1b with the contract in force (null), nothing completes automatically', () => {
+  // ═══ A1b the contract switched off ═══════════════════════════════════
+  describe('A1b with no contract in force, nothing completes automatically', () => {
     it('an authentic success webhook is answered 503, asks Bictorys nothing, grants nothing; the sweep and the admin do not complete either', async () => {
       H.bictorysContract = null
       const txId = await startAndTx(user(L1))
@@ -889,10 +895,19 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
 
   // ═══ A2–A3 failed and cancelled ══════════════════════════════════════════
   describe('A2–A3 the API says the payment did not happen', () => {
-    it.each([['failed', 'failed'], ['cancelled', 'cancelled']] as const)('A2/A3 %s: closed, no access, and a NEW attempt may be opened', async (word, status) => {
-      const txId = await startAndTx(user(L1))
+    it.each([['failed', 'failed'], ['cancelled', 'cancelled']] as const)('A2/A3 %s: payable on the same link for a day, then closed with no access, and a NEW attempt may be opened', async (word, status) => {
+      const opened = await checkout(user(L1), C1)
+      const txId = opened.redirectUrl!.split('/').pop()!
       const first = await rowFor(txId)
       api(txId, word)
+      // The link can still be paid: nothing closes, and a second click offers the same page.
+      expect(await webhook(txId, { status: word })).toMatchObject({ status: 200, body: { detail: 'unsettled:pending' } })
+      expect((await rowFor(txId)).status).toBe('processing')
+      expect(await checkout(user(L1), C1)).toEqual({ redirectUrl: opened.redirectUrl, resumed: true, reference: first.reference })
+      expect(chargeRequests()).toHaveLength(1)
+
+      // A day later it is over.
+      await age(txId, 25 * 60)
       expect(await webhook(txId, { status: word })).toMatchObject({ status: 200, body: { received: true, detail: status } })
       expect(await rowFor(txId)).toMatchObject({ status, failure_reason: `settlement_${status}` })
       expect(await counts()).toMatchObject({ completed: 0, entitlements: 0, enrollments: 0 })
@@ -907,6 +922,39 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(second.reference).not.toBe(first.reference)
       expect(chargeRequests().map(q => q.body!.merchantReference)).toEqual([first.reference, second.reference])
       expect(await counts()).toMatchObject({ payments: 2, entitlements: 0 })
+    })
+  })
+
+  describe('A3b one link, several transactions (observed in the sandbox)', () => {
+    it('a declined card, then a good one on the same link: completed once', async () => {
+      const txId = await startAndTx(user(L1))
+      api(txId, 'failed')
+      expect((await webhook(txId, { status: 'failed' })).status).toBe(200)
+      B.tx.set(txId, [transaction(txId, 'failed'), transaction(txId, 'succeeded', { id: transactionOf(txId, 2) })])
+      expect((await webhook(txId, { id: transactionOf(txId, 2) })).body.detail).toBe('completed')
+      expect(await counts()).toMatchObject({ payments: 1, completed: 1, entitlements: 1 })
+      expect(await dbHasAccess(L1, C1)).toBe(true)
+    })
+
+    it('paid twice, the second after completion: access stands, nothing more is granted, and a person is told', async () => {
+      const txId = await startAndTx(user(L1))
+      api(txId, 'succeeded')
+      expect((await webhook(txId)).body.detail).toBe('completed')
+      B.tx.set(txId, [transaction(txId, 'succeeded'), transaction(txId, 'succeeded', { id: transactionOf(txId, 2) })])
+      expect((await webhook(txId, { id: transactionOf(txId, 2) })).body.detail).toBe('already_completed')
+      expect(await counts()).toMatchObject({ completed: 1, entitlements: 1, audits: 1 })
+      expect((await exceptionFor(txId)).repeat_count + ((await exceptionFor(txId)).state === 'open' ? 1 : 0)).toBeGreaterThan(0)
+      // Asked again, Bictorys reports the total received: the queue shows what to refund from.
+      await adminAction('verifyPaytechPayment', { paymentId: (await rowFor(txId)).id })
+      expect(await dbHasAccess(L1, C1)).toBe(true)
+    })
+
+    it('paid twice before anything was reconciled: never completed on an amount that is not the price; a person decides', async () => {
+      const txId = await startAndTx(user(L1))
+      B.tx.set(txId, [transaction(txId, 'succeeded'), transaction(txId, 'succeeded', { id: transactionOf(txId, 2) })])
+      expect((await webhook(txId)).body.detail).toBe('refused:settlement_amount_mismatch')
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'open', last_signal: 'completion_refused', provider_amount: 2 * PRICE_C1 })
+      expect(await counts()).toMatchObject({ completed: 0, entitlements: 0 })
     })
   })
 
@@ -970,10 +1018,10 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await dbHasAccess(L1, C1)).toBe(false)
     })
 
-    it('A6b a webhook body naming another order reference: 200, unverified_report kept, the API is not even asked, nothing completes', async () => {
+    it('A6b a webhook body whose two references disagree: 200, unverified_report kept, the API is not even asked, nothing completes', async () => {
       const txId = await startAndTx(user(L1))
       api(txId, 'succeeded')
-      expect(await webhook(txId, { merchantReference: 'SCX-SOMEONE-ELSE-0002' }))
+      expect(await webhook(txId, { paymentReference: 'SCX-SOMEONE-ELSE-0002' }))
         .toMatchObject({ status: 200, body: { received: true, detail: 'webhook_reference_mismatch' } })
       expect(txRequests()).toHaveLength(0)
       expect(await exceptionFor(txId)).toMatchObject({ last_signal: 'unverified_report', detail: 'webhook_reference_mismatch' })
@@ -1013,13 +1061,12 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await world()).toEqual(before)
     })
 
-    it('a valid secret with an unknown transaction id → 404, no write, no provider request', async () => {
+    it('a valid secret with an unknown order reference → 404, no write, no provider request', async () => {
       const txId = await startAndTx(user(L1))
       const before = await world()
       const requests = B.requests.length
-      const unknown = 'b1c70000-0000-4000-8000-999999999999'
-      expect(await webhook(unknown, { merchantReference: (await rowFor(txId)).reference }))
-        .toMatchObject({ status: 404, body: { error: 'unknown_transaction' } })
+      expect(await webhook(txId, { merchantReference: 'SCX-NOBODY-0001', paymentReference: 'SCX-NOBODY-0001' }))
+        .toMatchObject({ status: 404, body: { error: 'unknown_reference' } })
       expect(B.requests.length).toBe(requests)
       expect(await world()).toEqual(before)
     })
@@ -1035,10 +1082,10 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await world()).toEqual(before)
     })
 
-    it('a valid secret claiming "succeeded" while the API says "pending" → not completed; the claim is only kept', async () => {
+    it('a valid secret claiming "succeeded" while the API shows no payment → not completed; the claim is kept and a retry asked for', async () => {
       const txId = await startAndTx(user(L1))
       api(txId, 'pending')
-      expect(await webhook(txId, { status: 'succeeded' })).toMatchObject({ status: 200, body: { detail: 'unsettled:pending' } })
+      expect(await webhook(txId, { status: 'succeeded' })).toMatchObject({ status: 503, body: { detail: 'unsettled:pending' } })
       expect(await rowFor(txId)).toMatchObject({ status: 'processing' })
       expect(await exceptionFor(txId)).toMatchObject({ state: 'watching', last_signal: 'paid_hint' })
       expect(await counts()).toMatchObject({ completed: 0, entitlements: 0 })
@@ -1222,11 +1269,13 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
     })
 
     it.each([
-      ['failed', 'verify_failed', 'failed'],
-      ['pending', 'close_refused_provider_says_pending', 'processing'],
-      ['succeeded', 'close_refused_provider_says_paid', 'completed'],
-    ] as const)('an administrator\'s close asks Bictorys first: API "%s" → %s, row %s', async (word, notice, status) => {
+      ['failed', 'close_refused_provider_says_pending', 'processing', 0],
+      ['failed', 'verify_failed', 'failed', 25 * 60],
+      ['pending', 'close_refused_provider_says_pending', 'processing', 0],
+      ['succeeded', 'close_refused_provider_says_paid', 'completed', 0],
+    ] as const)('an administrator\'s close asks Bictorys first: API "%s" → %s, row %s (attempt %i minutes old)', async (word, notice, status, minutes) => {
       const txId = await startAndTx(user(L1))
+      if (minutes > 0) await age(txId, minutes)
       api(txId, word)
       const paymentId = (await rowFor(txId)).id as string
       expect((await adminAction('closeUnpaidPaytechPayment', { paymentId, reason: NOTE, attest: 'yes' })).notice).toBe(notice)
@@ -1236,8 +1285,8 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
     })
 
     // Found by this suite (the close used to filter provider = 'paytech' and refused every Bictorys
-    // row as a race). While the Bictorys contract is null, this close is the ONLY way an attempt
-    // the learner abandoned can end, so it is pinned.
+    // row as a race). When Bictorys cannot be read, this close is the ONLY way an attempt can end, so it
+    // is pinned.
     it('an administrator can close an unanswerable Bictorys attempt after checking the dashboard', async () => {
       H.bictorysContract = null
       const txId = await startAndTx(user(L1))
@@ -1271,6 +1320,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect((await webhook(txId)).body.detail).toBe('completed')
       const other = await startAndTx(user(L2), C2)
       api(other, 'failed', { amount: PRICE_C2 })
+      await age(other, 25 * 60)
       expect((await webhook(other, { status: 'failed', amount: PRICE_C2 })).body.detail).toBe('failed')
       await age(txId, 20)
       expect((await sweep()).status).toBe(200)
@@ -1319,7 +1369,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(P.statusCalls.every(t => t === 'tok-legacy-0002')).toBe(true)
     })
 
-    it('a Bictorys webhook naming a PayTech token is not acted on as Bictorys', async () => {
+    it('a Bictorys webhook naming a PayTech order is not acted on, and writes nothing on it', async () => {
       // A PayTech token is never a uuid, so it cannot even be named.
       await seedLegacyPaytech({ userId: L2, courseId: C1, amount: PRICE_C1, token: 'tok-legacy-0003', reference: 'SCX-LEGACY-0003', complete: false })
       const before = await world()
@@ -1328,12 +1378,12 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
 
       // Even a uuid-shaped PayTech token is answered "provider_mismatch": no Bictorys read, no settlement.
       const uuidToken = 'c0ffee00-0000-4000-8000-000000000003'
-      const row = await seedLegacyPaytech({ userId: L1, courseId: C2, amount: PRICE_C2, token: uuidToken, reference: 'SCX-LEGACY-0004', complete: false })
-      expect(await webhook(uuidToken, { merchantReference: 'SCX-LEGACY-0004', amount: PRICE_C2 }))
+      await seedLegacyPaytech({ userId: L1, courseId: C2, amount: PRICE_C2, token: uuidToken, reference: 'SCX-LEGACY-0004', complete: false })
+      const seeded = await world()
+      expect(await webhook(uuidToken, { merchantReference: 'SCX-LEGACY-0004', paymentReference: 'SCX-LEGACY-0004', amount: PRICE_C2 }))
         .toMatchObject({ status: 200, body: { detail: 'provider_mismatch' } })
       expect(B.requests).toEqual([])
-      expect(await asSuper(`select status, provider, failure_reason from public.payments where id = $1`, [row.id]))
-        .toEqual([{ status: 'processing', provider: 'paytech', failure_reason: 'provider_confusion' }])
+      expect(await world()).toEqual(seeded)
       expect(await counts()).toMatchObject({ completed: 0, entitlements: 0 })
     })
   })
@@ -1706,7 +1756,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await dbHasAccess(L1, C1)).toBe(true)
     })
 
-    it('with the contract in force (null) it asks nobody and changes nothing', async () => {
+    it('with no contract in force it asks nobody and changes nothing', async () => {
       const txId = await startAndTx(user(L1))
       H.bictorysContract = null
       await webhook(txId)

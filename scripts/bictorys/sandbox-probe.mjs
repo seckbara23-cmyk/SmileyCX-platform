@@ -14,7 +14,8 @@
  *       Writes a random BICTORYS_TEST_WEBHOOK_SECRET into the file if it is empty.
  *   node scripts/bictorys/sandbox-probe.mjs --env-file <path> auth
  *       Authentication check: asks for a transaction that cannot exist with each
- *       key. 404 = the key was accepted; 401/403 = refused.
+ *       key. 400 or 404 = the key was accepted; 401/403 = refused. The public key
+ *       is expected to be refused: it only opens charges.
  *   node scripts/bictorys/sandbox-probe.mjs --env-file <path> charge [--amount 100] [--key public|secret] [--out <dir>]
  *       Opens ONE sandbox hosted checkout and prints its id and payment link.
  *   node scripts/bictorys/sandbox-probe.mjs --env-file <path> tx <transactionId> [--key secret|public] [--out <dir>]
@@ -164,7 +165,7 @@ async function main() {
       const name = which === 'secret' ? 'BICTORYS_TEST_SECRET_KEY' : 'BICTORYS_TEST_PUBLIC_KEY'
       if (!env[name]) { say(`${name}: not set, skipped`); continue }
       const r = await call('GET', `/pay/v1/transactions/${probeId}`, env[name])
-      const verdict = r.status === 404 ? 'ACCEPTED (unknown transaction, as expected)'
+      const verdict = r.status === 404 || r.status === 400 ? 'ACCEPTED (unknown transaction, as expected)'
         : r.status === 401 || r.status === 403 ? 'REFUSED'
         : r.status === 200 ? 'ACCEPTED (unexpected 200)'
         : 'UNCLEAR'

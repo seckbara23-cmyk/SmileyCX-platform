@@ -17,10 +17,9 @@ import { PAYTECH_SETTLEMENT_ADAPTER } from '@/lib/payments/paytech-reconcile'
  * Bictorys reconciliation — CX-BICTORYS-02.
  *
  * Bictorys' adapter for the provider-neutral procedure in `reconcile-core.ts`:
- * its rows are `provider = 'bictorys'`, its token is the Bictorys transaction
- * id, and its status is read from GET /pay/v1/transactions/{id} through the
- * confirmed contract. While that contract is `null` (gross amount unconfirmed)
- * every answer is `unknown`: nothing completes and nothing closes automatically.
+ * its rows are `provider = 'bictorys'`, its token is the Bictorys charge id, and its
+ * status is read from every transaction carrying our reference, through the confirmed
+ * contract.
  */
 export const BICTORYS_SETTLEMENT_ADAPTER: SettlementAdapter = Object.freeze({
   provider: 'bictorys',
@@ -29,7 +28,7 @@ export const BICTORYS_SETTLEMENT_ADAPTER: SettlementAdapter = Object.freeze({
   processingAvailability: (env: EnvLike) => bictorysProcessingAvailability(env),
   providerMode: (env: EnvLike) => resolveBictorysConfig(env).providerMode,
   confirm: (row: PaymentRow, env: EnvLike) =>
-    confirmBictorysStatus({ transactionId: row.provider_token, reference: row.reference }, { env }),
+    confirmBictorysStatus({ reference: row.reference, openedAt: row.created_at }, { env }),
 })
 
 export async function reconcileBictorysPayment(row: PaymentRow, opts: ReconcileOptions): Promise<ReconcileResult> {

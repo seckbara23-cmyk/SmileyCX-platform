@@ -1,12 +1,9 @@
 /**
  * CX-BICTORYS-02 — the Bictorys provider boundary. SIMULATED.
  *
- * Every Bictorys answer here is SIMULATED: `fetch` is injected, nothing leaves
- * the process, and the response shapes are the DOCUMENTED ones
- * (docs.bictorys.com: createcharge, gettransactiondetails, setup-webhook). These
- * tests are not sandbox tests. The sandbox runs separately, with
- * `scripts/bictorys/sandbox-probe.mjs`, and its fixtures pin the settlement
- * contract once the gross-amount field is established.
+ * `fetch` is injected and nothing leaves the process. The answers follow the shapes
+ * OBSERVED in the Bictorys sandbox, whose sanitised recordings are in
+ * __tests__/fixtures/bictorys-sandbox.json and are replayed below.
  *
  * The journeys on a real PostgreSQL engine are in cx-bictorys-02-integration.
  */
@@ -31,7 +28,6 @@ import {
   isValidBictorysRedirectUrl,
 } from '@/lib/payments/bictorys/client'
 import {
-  BICTORYS_CANDIDATE_CONTRACT,
   BICTORYS_SETTLEMENT_CONTRACT,
   bictorysContractProblems,
   type BictorysSettlementContract,
@@ -49,6 +45,8 @@ import {
 } from '@/lib/payments/providers'
 
 const ROOT = process.cwd()
+const CONTRACT = BICTORYS_SETTLEMENT_CONTRACT as BictorysSettlementContract
+const SANDBOX = JSON.parse(readFileSync(join(ROOT, '__tests__/fixtures/bictorys-sandbox.json'), 'utf8'))
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8').replace(/\r\n/g, '\n')
 const stripComments = (s: string) => s.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1')
 
@@ -162,12 +160,12 @@ describe('CX-BICTORYS-02 · availability: processing never depends on the sales 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('CX-BICTORYS-02 · opening a hosted checkout (SIMULATED answers)', () => {
   const input = { amount: 9900, reference: REF, successUrl: 'https://x.test/s', errorUrl: 'https://x.test/e' }
-  const ok = { transactionId: TX, redirectUrl: 'https://checkout.test.bictorys.com/pay/abc', merchantReference: REF }
+  const ok = { type: 'CheckoutLinkObject', chargeId: TX, link: 'https://pay.test.bictorys.com/payment/v1/checkout?charge_id=abc', opToken: 'op-token-harness' }
 
   it('POSTs the documented body to /pay/v1/charges with the PUBLIC key, and no payment_type', async () => {
-    const f = fakeFetch(201, ok)
+    const f = fakeFetch(202, ok)
     const charge = await createHostedCharge(input, { env: TEST_ENV, fetchImpl: f.impl })
-    expect(charge).toEqual({ transactionId: TX, redirectUrl: ok.redirectUrl, providerMode: 'test' })
+    expect(charge).toEqual({ chargeId: TX, redirectUrl: ok.link, providerMode: 'test' })
     expect(f.calls).toHaveLength(1)
     expect(f.calls[0].url).toBe('https://api.test.bictorys.com/pay/v1/charges')
     expect(f.calls[0].method).toBe('POST')
@@ -179,7 +177,7 @@ describe('CX-BICTORYS-02 · opening a hosted checkout (SIMULATED answers)', () =
   })
 
   it('refuses a bad amount, reference or return URL before any request', async () => {
-    const f = fakeFetch(201, ok)
+    const f = fakeFetch(202, ok)
     for (const bad of [{ amount: 99 }, { amount: 100.5 }, { reference: 'x' }, { successUrl: 'http://x.test/s' }]) {
       await expect(createHostedCharge({ ...input, ...bad }, { env: TEST_ENV, fetchImpl: f.impl })).rejects.toMatchObject({ reason: 'invalid_input' })
     }
@@ -187,14 +185,20 @@ describe('CX-BICTORYS-02 · opening a hosted checkout (SIMULATED answers)', () =
     expect(f.calls).toHaveLength(0)
   })
 
-  it('refuses an answer without a usable transaction id and Bictorys payment link', async () => {
+  it('replays the sandbox answer: 202, a charge id and a link', async () => {
+    const f = fakeFetch(SANDBOX.hostedCharge.status, SANDBOX.hostedCharge.body)
+    const c = await createHostedCharge(input, { env: TEST_ENV, fetchImpl: f.impl })
+    expect(c.chargeId).toBe(SANDBOX.hostedCharge.body.chargeId)
+    expect(c.redirectUrl).toBe(SANDBOX.hostedCharge.body.link)
+  })
+
+  it('refuses an answer without a usable charge id and Bictorys payment link', async () => {
     const cases: unknown[] = [
-      { type: 'CheckoutLinkObject', link: 'https://checkout.bictorys.com/x', chargeId: 'c1', opToken: 't' },  // 202 shape: undocumented id
-      { ...ok, redirectUrl: 'https://evil.example/pay' },
-      { ...ok, redirectUrl: 'http://checkout.bictorys.com/pay' },
-      { ...ok, redirectUrl: 'https://bictorys.com.evil.example/pay' },
-      { ...ok, transactionId: 'not-a-uuid' },
-      { ...ok, merchantReference: 'SCX-OTHER-000' },
+      { transactionId: TX, redirectUrl: ok.link, merchantReference: REF },  // the 201 shape of a charge we never make
+      { ...ok, link: 'https://evil.example/pay' },
+      { ...ok, link: 'http://pay.bictorys.com/pay' },
+      { ...ok, link: 'https://bictorys.com.evil.example/pay' },
+      { ...ok, chargeId: 'not-a-uuid' },
     ]
     for (const body of cases) {
       const f = fakeFetch(201, body)
@@ -229,71 +233,106 @@ describe('CX-BICTORYS-02 · opening a hosted checkout (SIMULATED answers)', () =
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
-describe('CX-BICTORYS-02 · the authoritative status read (SIMULATED answers)', () => {
-  const target = { transactionId: TX, reference: REF }
-  const answer = (over: Record<string, unknown> = {}) => ({
+describe('CX-BICTORYS-02 · the authoritative status read', () => {
+  const NOW = Date.parse('2026-12-22T12:00:00Z')
+  const HOUR = 60 * 60 * 1000
+  const target = { reference: REF, openedAt: new Date(NOW - HOUR).toISOString() }
+  const old = { reference: REF, openedAt: new Date(NOW - 25 * HOUR).toISOString() }
+  const tx = (over: Record<string, unknown> = {}) => ({
     id: TX, status: 'succeeded', amount: 9900, currency: 'XOF', merchantReference: REF, paymentReference: REF, ...over,
   })
-  const ask = (body: unknown, contract: BictorysSettlementContract | null = BICTORYS_CANDIDATE_CONTRACT, status = 200) => {
-    const f = fakeFetch(status, body)
-    return { f, run: confirmBictorysStatus(target, { env: TEST_ENV, fetchImpl: f.impl, contract }) }
+  const ask = (body: unknown, o: { contract?: BictorysSettlementContract | null; status?: number; target?: typeof target } = {}) => {
+    const f = fakeFetch(o.status ?? 200, body)
+    return { f, run: confirmBictorysStatus(o.target ?? target, { env: TEST_ENV, fetchImpl: f.impl, now: NOW, ...('contract' in o ? { contract: o.contract } : {}) }) }
   }
 
-  it('makes NO request while the contract in force is null — automatic completion is off', async () => {
-    expect(BICTORYS_SETTLEMENT_CONTRACT).toBeNull()
-    const f = fakeFetch(200, answer())
-    expect(await confirmBictorysStatus(target, { env: TEST_ENV, fetchImpl: f.impl })).toMatchObject({ outcome: 'unknown', reason: 'contract_unconfirmed' })
+  it('makes NO request when no contract is in force', async () => {
+    const { f, run } = ask([tx()], { contract: null })
+    expect(await run).toMatchObject({ outcome: 'unknown', reason: 'contract_unconfirmed' })
     expect(f.calls).toHaveLength(0)
   })
 
-  it('reads GET /pay/v1/transactions/{id} with the SECRET key, and maps the documented statuses', async () => {
-    const { f, run } = ask(answer())
+  it('asks for every transaction carrying our reference, with the SECRET key', async () => {
+    const { f, run } = ask([tx()])
     expect(await run).toEqual({ outcome: 'paid', reason: null, amount: 9900, currency: 'XOF', shape: null })
-    expect(f.calls[0].url).toBe(`https://api.test.bictorys.com/pay/v1/transactions/${TX}`)
+    expect(f.calls[0].url).toBe(`https://api.test.bictorys.com/pay/v1/transactions?payment_reference=${REF}&page_size=50`)
     expect(f.calls[0].method).toBe('GET')
     expect(f.calls[0].headers['X-API-Key']).toBe(SECRET)
-    for (const [status, outcome] of [['failed', 'failed'], ['cancelled', 'cancelled'], ['pending', 'pending'], ['processing', 'pending'], ['SUCCEEDED', 'paid']]) {
-      expect((await ask(answer({ status })).run).outcome, status).toBe(outcome)
+  })
+
+  it('reads the recorded sandbox answers: the gross price is `amount`; a cancelled mobile payment says failed', async () => {
+    for (const [name, outcome] of [['cardSucceeded', 'paid'], ['cardChallenge', 'paid'], ['waveSucceeded', 'paid'], ['cardFailed', 'failed'], ['mobileCancelled', 'failed']] as const) {
+      const recorded = SANDBOX.transactions[name]
+      const r = await ask([recorded], { target: { ...old, reference: recorded.merchantReference } }).run
+      expect(r.outcome, name).toBe(outcome)
+      if (outcome === 'paid') {
+        expect(r.amount, name).toBe(SANDBOX.charged[name])
+        expect(recorded.merchantFees, 'fees are beside the amount, not taken from it').toBeGreaterThan(0)
+      }
     }
+    expect((await ask(SANDBOX.pendingMobileListedAs, { target: old }).run).outcome).toBe('pending')
+  })
+
+  it('a decline stays payable for a day, then closes; nothing listed is pending, never failed', async () => {
+    for (const status of ['failed', 'cancelled']) {
+      expect((await ask([tx({ status })]).run).outcome, status).toBe('pending')
+      expect((await ask([tx({ status })], { target: old }).run).outcome, status).toBe(status)
+    }
+    expect((await ask([tx({ status: 'cancelled' }), tx({ status: 'failed' })], { target: old }).run).outcome).toBe('failed')
+    for (const status of ['pending', 'processing']) {
+      expect((await ask([tx({ status: 'failed' }), tx({ status })], { target: old }).run).outcome, status).toBe('pending')
+    }
+    expect((await ask([], { target: old }).run).outcome).toBe('pending')
+  })
+
+  it('a decline followed by a payment on the same link is paid, once', async () => {
+    expect(await ask([tx(), tx({ status: 'failed' })]).run).toMatchObject({ outcome: 'paid', amount: 9900 })
+  })
+
+  it('two payments on one link are reported at their total, so they cannot match the price', async () => {
+    expect(await ask([tx(), tx()]).run).toMatchObject({ outcome: 'paid', amount: 19800 })
+    expect(await ask([tx(), tx({ currency: 'EUR' })]).run).toMatchObject({ outcome: 'paid', currency: 'EUR' })
   })
 
   it('never maps authorized or reversed, and reports an unknown word by shape only', async () => {
     for (const status of ['authorized', 'reversed', 'expiré', 'refunded']) {
-      const r = await ask(answer({ status, customerObject: { phone: '+221770000000' } })).run
+      const r = await ask([tx({ status, customerObject: { phone: '+221770000000' } })]).run
       expect(r.outcome, status).toBe('unknown')
       expect(r.reason).toBe('status_unrecognised')
       expect(JSON.stringify(r.shape)).not.toContain('+221770000000')
     }
+    expect((await ask([tx({ status: 'failed' }), tx({ status: 'authorized' })], { target: old }).run).reason).toBe('status_unrecognised')
   })
 
-  it('refuses another order reference, an unreadable paid amount, and transport failures', async () => {
-    expect(await ask(answer({ merchantReference: 'SCX-OTHER' })).run).toMatchObject({ outcome: 'unknown', reason: 'reference_mismatch' })
-    expect(await ask(answer({ amount: undefined })).run).toMatchObject({ outcome: 'unknown', reason: 'amount_unreadable' })
-    expect(await ask(answer({ amount: -5 })).run).toMatchObject({ outcome: 'unknown', reason: 'amount_unreadable' })
-    expect(await ask({ message: 'not found' }, BICTORYS_CANDIDATE_CONTRACT, 404).run).toMatchObject({ outcome: 'unknown', reason: 'http_error' })
-    expect(await confirmBictorysStatus(target, { env: TEST_ENV, fetchImpl: throwing('TimeoutError'), contract: BICTORYS_CANDIDATE_CONTRACT }))
-      .toMatchObject({ outcome: 'unknown', reason: 'timeout' })
-    const f = fakeFetch(200, answer())
-    expect(await confirmBictorysStatus({ transactionId: 'x', reference: REF }, { env: TEST_ENV, fetchImpl: f.impl, contract: BICTORYS_CANDIDATE_CONTRACT }))
-      .toMatchObject({ reason: 'invalid_target' })
+  it('refuses another order reference, an unreadable payment, a full page, and transport failures', async () => {
+    expect((await ask([tx(), tx({ merchantReference: 'SCX-OTHER' })]).run).reason).toBe('reference_mismatch')
+    expect((await ask([tx({ merchantReference: null })]).run).reason).toBe('reference_mismatch')
+    expect((await ask([null]).run).reason).toBe('reference_mismatch')
+    for (const over of [{ amount: undefined }, { amount: -5 }, { currency: null }]) {
+      expect((await ask([tx(over)]).run).reason).toBe('amount_unreadable')
+    }
+    expect((await ask([tx({ status: null })]).run).reason).toBe('status_missing')
+    expect((await ask(tx()).run).reason).toBe('malformed_json')
+    expect((await ask(Array.from({ length: 50 }, () => tx({ status: 'failed' }))).run).reason).toBe('too_many_transactions')
+    expect((await ask({ message: 'not found' }, { status: 404 }).run).reason).toBe('http_error')
+    expect(await confirmBictorysStatus(target, { env: TEST_ENV, fetchImpl: throwing('TimeoutError') })).toMatchObject({ reason: 'timeout' })
+    const f = fakeFetch(200, [tx()])
+    for (const bad of [{ ...target, reference: 'x&y=1' }, { ...target, openedAt: 'never' }]) {
+      expect(await confirmBictorysStatus(bad, { env: TEST_ENV, fetchImpl: f.impl })).toMatchObject({ reason: 'invalid_target' })
+    }
     expect(f.calls).toHaveLength(0)
-  })
-
-  it('a contract may sum fields to reach the gross amount, once the sandbox says which', async () => {
-    const summed = { ...BICTORYS_CANDIDATE_CONTRACT, grossAmountPaths: ['amount', 'merchantFees'] }
-    expect((await ask(answer({ amount: '9702', merchantFees: 198 }), summed).run).amount).toBe(9900)
   })
 })
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('CX-BICTORYS-02 · the settlement contract', () => {
-  it('is null in force, and the candidate is valid', () => {
-    expect(BICTORYS_SETTLEMENT_CONTRACT).toBeNull()
-    expect(bictorysContractProblems(BICTORYS_CANDIDATE_CONTRACT)).toEqual([])
+  it('is in force, valid, and cites the sandbox run', () => {
+    expect(CONTRACT.confirmedBy).toMatch(/sandbox/i)
+    expect(bictorysContractProblems(CONTRACT)).toEqual([])
   })
 
   it('refuses to map authorized or reversed, overlapping words, and bad paths', () => {
-    const c = BICTORYS_CANDIDATE_CONTRACT
+    const c = CONTRACT
     expect(bictorysContractProblems({ ...c, paid: ['succeeded', 'authorized'] }).join()).toMatch(/authorized/)
     expect(bictorysContractProblems({ ...c, failed: ['failed', 'reversed'] }).join()).toMatch(/reversed/)
     expect(bictorysContractProblems({ ...c, pending: ['succeeded'] }).join()).toMatch(/both paid and pending/)
@@ -314,10 +353,10 @@ describe('CX-BICTORYS-02 · webhook authentication and parsing', () => {
 
   it('reads the transaction id, our reference, the currency and the claimed status as a hint only', () => {
     const body = JSON.stringify({ id: TX, status: 'succeeded', merchantReference: ` ${REF} `, currency: 'xof', amount: 1 })
-    expect(parseBictorysNotification(body)).toEqual({ transactionId: TX, merchantReference: REF, currency: 'XOF', hint: 'paid' })
-    expect(parseBictorysNotification(JSON.stringify({ id: TX, status: 'cancelled' }))?.hint).toBe('cancelled')
-    expect(parseBictorysNotification(JSON.stringify({ id: TX, status: 'pending' }))?.hint).toBeNull()
-    for (const bad of ['{', '[]', '"x"', JSON.stringify({ status: 'succeeded' }), JSON.stringify({ id: 'abc' })]) {
+    expect(parseBictorysNotification(body)).toEqual({ transactionId: TX, reference: REF, referencesDisagree: false, currency: 'XOF', hint: 'paid' })
+    expect(parseBictorysNotification(JSON.stringify({ id: TX, status: 'cancelled', paymentReference: REF }))?.hint).toBe('cancelled')
+    expect(parseBictorysNotification(JSON.stringify({ id: TX, status: 'pending', merchantReference: REF }))?.hint).toBeNull()
+    for (const bad of ['{', '[]', '"x"', JSON.stringify({ status: 'succeeded' }), JSON.stringify({ id: 'abc', merchantReference: REF }), JSON.stringify({ id: TX, status: 'succeeded' })]) {
       expect(parseBictorysNotification(bad), bad).toBeNull()
     }
   })

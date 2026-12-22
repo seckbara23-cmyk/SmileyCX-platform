@@ -8,13 +8,21 @@ import {
 import type { EnvLike, ProviderMode } from '@/lib/payments/paytech-config'
 
 /**
- * Bictorys transport — CX-BICTORYS-02.
+ * Bictorys transport — CX-BICTORYS-02, corrected against the sandbox (CX-BICTORYS-03).
  *
  * Two calls, both documented on docs.bictorys.com, and nothing else:
- *   POST /pay/v1/charges                       (createcharge; no payment_type → hosted checkout)
- *   GET  /pay/v1/transactions/{transactionId}  (gettransactiondetails)
- * Header `X-API-Key` (getting-started, integration §2). No key ever reaches a
- * log or an error message.
+ *   POST /pay/v1/charges                            (createcharge; no payment_type → hosted checkout)
+ *   GET  /pay/v1/transactions?payment_reference=…   (gettransactions)
+ * Header `X-API-Key`. The public key opens charges and is refused (403) on
+ * transactions; the secret key reads them. No key ever reaches a log or an error.
+ *
+ * What the sandbox showed, and the documentation does not say:
+ *   * a hosted charge answers 202 with a `chargeId` and a `link`, and NO transaction
+ *     id: the transaction exists only once the customer chooses a payment method;
+ *   * one link can carry SEVERAL transactions. It stays payable after a declined
+ *     card, and even after a successful payment;
+ *   * a mobile payment that is still pending is absent from the list.
+ * So a payment is judged on every transaction carrying our reference, never on one.
  */
 
 export const BICTORYS_CURRENCY = 'XOF'
@@ -24,6 +32,15 @@ export const BICTORYS_TRANSACTIONS_PATH = '/pay/v1/transactions'
 export const BICTORYS_TIMEOUT_MS = 15_000
 /** Documented minimum (integration §3): 100 FCFA. */
 export const BICTORYS_MIN_AMOUNT = 100
+
+/** Far more transactions than one order can carry; a full page is refused, never half-read. */
+export const BICTORYS_LIST_PAGE_SIZE = 50
+/**
+ * How long a declined attempt is still treated as payable. The hosted page lets the
+ * customer try again on the same link, so closing the order at the first decline would
+ * strand the payment that follows it. After this, the attempt is closed as failed.
+ */
+export const BICTORYS_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const REFERENCE_RE = /^[A-Za-z0-9_-]{6,64}$/
@@ -45,7 +62,8 @@ export class BictorysApiError extends Error {
   }
 }
 
-export function isValidBictorysTransactionId(id: unknown): id is string {
+/** Bictorys identifiers (charges and transactions) are UUIDs. */
+export function isValidBictorysId(id: unknown): id is string {
   return typeof id === 'string' && UUID_RE.test(id)
 }
 
@@ -91,15 +109,15 @@ export interface HostedChargeInput {
 }
 
 export interface HostedCharge {
-  /** Bictorys transaction id: our provider_token, and the key every status read uses. */
-  readonly transactionId: string
+  /** Bictorys charge id: our provider_token. Transactions are found by our reference. */
+  readonly chargeId: string
   readonly redirectUrl: string
   readonly providerMode: ProviderMode
 }
 
 /**
  * Open a hosted checkout. NOT IDEMPOTENT: Bictorys documents no idempotency key
- * for charges, so the caller persists the transaction id BEFORE redirecting and
+ * for charges, so the caller persists the charge id BEFORE redirecting and
  * never calls this twice for one attempt. A timeout is indeterminate.
  */
 export async function createHostedCharge(
@@ -153,18 +171,13 @@ export async function createHostedCharge(
     throw new BictorysApiError('malformed_json', 'Bictorys answered with a non-object body')
   }
   const b = body as Record<string, unknown>
-  // Documented 201 ConfirmationLinkObject: transactionId + redirectUrl (link for some methods).
-  // A 202 CheckoutLinkObject carries only chargeId/opToken; how its transaction id is
-  // obtained is not documented, so it is refused rather than guessed.
-  const transactionId = b.transactionId
-  const redirectUrl = typeof b.redirectUrl === 'string' ? b.redirectUrl : b.link
-  if (!isValidBictorysTransactionId(transactionId) || !isValidBictorysRedirectUrl(redirectUrl)) {
-    throw new BictorysApiError('unexpected_response', `Bictorys answered HTTP ${res.status} without a usable transaction id and payment link`)
+  // The 202 CheckoutLinkObject (observed in the sandbox). The 201 shape belongs to a
+  // charge made with a payment_type, which we never send, so it is refused.
+  const { chargeId, link } = b
+  if (!isValidBictorysId(chargeId) || !isValidBictorysRedirectUrl(link)) {
+    throw new BictorysApiError('unexpected_response', `Bictorys answered HTTP ${res.status} without a usable charge id and payment link`)
   }
-  if (b.merchantReference !== undefined && b.merchantReference !== input.reference) {
-    throw new BictorysApiError('unexpected_response', 'Bictorys echoed another order reference')
-  }
-  return { transactionId, redirectUrl, providerMode: config.providerMode }
+  return { chargeId, redirectUrl: link, providerMode: config.providerMode }
 }
 
 // ── Authoritative status ────────────────────────────────────────────────────
@@ -173,13 +186,17 @@ export const BICTORYS_SETTLEMENT_UNKNOWN_REASONS = [
   'contract_unconfirmed', 'contract_invalid', 'invalid_target', 'config_invalid',
   'network_error', 'timeout', 'http_error', 'non_json_response', 'malformed_json',
   'status_missing', 'status_unrecognised', 'reference_mismatch', 'amount_unreadable',
+  'too_many_transactions',
 ] as const
 export type BictorysUnknownReason = (typeof BICTORYS_SETTLEMENT_UNKNOWN_REASONS)[number]
 
 export interface BictorysSettlement {
   readonly outcome: 'paid' | 'failed' | 'cancelled' | 'pending' | 'unknown'
   readonly reason: BictorysUnknownReason | null
-  /** Gross amount per the contract, when readable. Cross-checked by the caller. */
+  /**
+   * Gross amount per the contract, when readable: the TOTAL of every succeeded
+   * transaction. An order paid twice therefore never matches its price.
+   */
   readonly amount: number | null
   readonly currency: string | null
   /** Key paths (never values) of an unrecognised answer, for the operator. */
@@ -187,13 +204,15 @@ export interface BictorysSettlement {
 }
 
 export interface ConfirmBictorysTarget {
-  readonly transactionId: string | null
   readonly reference: string
+  /** When the attempt was opened (payments.created_at): bounds the retry window. */
+  readonly openedAt: string
 }
 
 export interface ConfirmBictorysOptions extends BictorysRequestOptions {
   /** Tests inject a contract; production uses BICTORYS_SETTLEMENT_CONTRACT. */
   readonly contract?: BictorysSettlementContract | null
+  readonly now?: number
 }
 
 function readPath(obj: unknown, path: string): unknown {
@@ -223,8 +242,13 @@ function shapeOf(v: unknown, prefix = '', out: string[] = [], depth = 0): string
 }
 
 /**
- * Ask Bictorys what happened to one transaction, and read the answer through
+ * Ask Bictorys for every transaction carrying our reference, and read them through
  * the confirmed contract only. With no contract in force it makes no request.
+ *
+ *   any succeeded                    → paid, for the total of the succeeded ones
+ *   a word the contract does not map → unknown (a person looks)
+ *   any pending, or none at all      → pending (a pending mobile payment is not listed)
+ *   only failed / cancelled          → pending while the link may be retried, then that
  */
 export async function confirmBictorysStatus(
   target: ConfirmBictorysTarget,
@@ -236,8 +260,9 @@ export async function confirmBictorysStatus(
   const contract = 'contract' in opts ? opts.contract ?? null : BICTORYS_SETTLEMENT_CONTRACT
   if (contract === null) return unknown('contract_unconfirmed')
   if (bictorysContractProblems(contract).length > 0) return unknown('contract_invalid')
-  if (!isValidBictorysTransactionId(target.transactionId)) return unknown('invalid_target')
-  if (typeof target.reference !== 'string' || target.reference.trim().length === 0) return unknown('invalid_target')
+  if (typeof target.reference !== 'string' || !REFERENCE_RE.test(target.reference)) return unknown('invalid_target')
+  const openedAt = Date.parse(target.openedAt)
+  if (!Number.isFinite(openedAt)) return unknown('invalid_target')
 
   let config: BictorysConfig
   try { config = opts.env ? resolveBictorysConfig(opts.env) : resolveBictorysConfig() } catch { return unknown('config_invalid') }
@@ -245,7 +270,7 @@ export async function confirmBictorysStatus(
   let res: Response
   try {
     res = await (opts.fetchImpl ?? fetch)(
-      `${config.baseUrl}${BICTORYS_TRANSACTIONS_PATH}/${encodeURIComponent(target.transactionId)}`,
+      `${config.baseUrl}${BICTORYS_TRANSACTIONS_PATH}?payment_reference=${encodeURIComponent(target.reference)}&page_size=${BICTORYS_LIST_PAGE_SIZE}`,
       {
         method: 'GET',
         headers: { Accept: 'application/json', 'X-API-Key': config.secretKey },
@@ -261,27 +286,43 @@ export async function confirmBictorysStatus(
   if (declaresNonJson(res.headers.get('content-type'))) return unknown('non_json_response')
   let body: unknown
   try { body = await res.json() } catch { return unknown('malformed_json') }
-  if (body === null || typeof body !== 'object' || Array.isArray(body)) return unknown('malformed_json')
+  if (!Array.isArray(body)) return unknown('malformed_json')
+  if (body.length >= BICTORYS_LIST_PAGE_SIZE) return unknown('too_many_transactions')
 
-  const echoed = readPath(body, contract.referencePath)
-  if (typeof echoed !== 'string' || echoed.trim() !== target.reference.trim()) return unknown('reference_mismatch')
-
-  const raw = readPath(body, contract.statusPath)
-  if (typeof raw !== 'string' || raw.trim().length === 0) return unknown('status_missing', shapeOf(body))
-  const word = raw.trim().toLowerCase()
-
-  const parts = contract.grossAmountPaths.map(p => amountAt(body, p))
-  const amount = parts.some(p => p === null) ? null : parts.reduce<number>((s, p) => s + (p as number), 0)
-  const currencyRaw = readPath(body, contract.currencyPath)
-  const currency = typeof currencyRaw === 'string' && currencyRaw.trim() ? currencyRaw.trim().toUpperCase() : null
-  const facts = { reason: null, amount, currency, shape: null }
-
-  if (contract.paid.includes(word)) {
-    if (amount === null) return unknown('amount_unreadable')
-    return { outcome: 'paid', ...facts }
+  const read = []
+  for (const tx of body as unknown[]) {
+    // The filter is Bictorys'. A transaction that is not ours means it did not do what we
+    // rely on, so nothing in the answer is trusted.
+    if (readPath(tx, contract.referencePath) !== target.reference) return unknown('reference_mismatch')
+    const raw = readPath(tx, contract.statusPath)
+    if (typeof raw !== 'string' || raw.trim().length === 0) return unknown('status_missing', shapeOf(tx))
+    const parts = contract.grossAmountPaths.map(p => amountAt(tx, p))
+    const currencyRaw = readPath(tx, contract.currencyPath)
+    read.push({
+      tx,
+      word: raw.trim().toLowerCase(),
+      amount: parts.some(p => p === null) ? null : parts.reduce<number>((sum, p) => sum + (p as number), 0),
+      currency: typeof currencyRaw === 'string' && currencyRaw.trim() ? currencyRaw.trim().toUpperCase() : null,
+    })
   }
-  if (contract.failed.includes(word)) return { outcome: 'failed', ...facts }
-  if (contract.cancelled.includes(word)) return { outcome: 'cancelled', ...facts }
-  if (contract.pending.includes(word)) return { outcome: 'pending', ...facts }
-  return unknown('status_unrecognised', shapeOf(body))
+
+  const paid = read.filter(t => contract.paid.includes(t.word))
+  if (paid.length > 0) {
+    // A payment that names no currency is not one we can accept: the check would be skipped.
+    if (paid.some(t => t.amount === null || t.currency === null)) return unknown('amount_unreadable')
+    const amount = paid.reduce((sum, t) => sum + (t.amount as number), 0)
+    // Any currency that is not ours is the one reported, so that it cannot hide behind another.
+    const currency = (paid.find(t => t.currency !== BICTORYS_CURRENCY) ?? paid[0]).currency
+    return { outcome: 'paid', reason: null, amount, currency, shape: null }
+  }
+
+  const known = [...contract.failed, ...contract.cancelled, ...contract.pending]
+  const strange = read.find(t => !known.includes(t.word))
+  if (strange) return unknown('status_unrecognised', shapeOf(strange.tx))
+
+  const unpaid = (outcome: 'failed' | 'cancelled' | 'pending'): BictorysSettlement =>
+    ({ outcome, reason: null, amount: null, currency: null, shape: null })
+  if (read.length === 0 || read.some(t => contract.pending.includes(t.word))) return unpaid('pending')
+  if ((opts.now ?? Date.now()) - openedAt < BICTORYS_RETRY_WINDOW_MS) return unpaid('pending')
+  return unpaid(read.every(t => contract.cancelled.includes(t.word)) ? 'cancelled' : 'failed')
 }

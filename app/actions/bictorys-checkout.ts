@@ -11,7 +11,7 @@
  *   * ONE CHARGEABLE ATTEMPT AT A TIME per learner and course, across courses
  *     and packs. An OPENED attempt (token stored, URL handed out) may have been
  *     paid, so it is never superseded on a guess: its own provider is asked.
- *   * The transaction id is persisted (compare-and-set) BEFORE the payment link
+ *   * The charge id is persisted (compare-and-set) BEFORE the payment link
  *     is handed out. Bictorys documents no idempotency key for charges.
  *   * It grants no access and completes nothing: completion is the shared
  *     reconciliation procedure → the single chokepoint → complete_payment().
@@ -547,7 +547,7 @@ async function openAttempt(args: {
   const { data: persisted, error: tokenError } = await admin
     .from('payments')
     .update({
-      provider_token:     charge.transactionId,
+      provider_token:     charge.chargeId,
       provider_reference: reference,
       status:             'processing',
       metadata:           { ...meta, checkoutUrl: charge.redirectUrl },
@@ -557,7 +557,7 @@ async function openAttempt(args: {
     .is('provider_token', null)
     .select('id')
   if (tokenError || !Array.isArray(persisted) || persisted.length !== 1) {
-    log.error({ paymentId }, 'could not persist the Bictorys transaction id; refusing to redirect')
+    log.error({ paymentId }, 'could not persist the Bictorys charge id; refusing to redirect')
     return { error: MSG.failed }
   }
 

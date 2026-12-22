@@ -24,9 +24,9 @@ import { createLogger } from '@/lib/logger'
  *   1. may this deployment process Bictorys payments?         else 503
  *   2. a body of at most 64 KB                                 else 400
  *   3. the X-Secret-Key header, BEFORE any database read       else 401
- *   4. a transaction id, and a payment carrying it as token    else 400 / 404
- *   5. the echoed reference and currency must be ours           else kept for a person, 200
- *   6. the transaction is RE-READ from the Bictorys API and the shared
+ *   4. a usable body, and a payment carrying our reference    else 400 / 404
+ *   5. its references must agree and its currency be ours       else kept for a person, 200
+ *   6. the transactions are RE-READ from the Bictorys API and the shared
  *      reconciliation procedure decides. The notification's claimed status is
  *      only a hint for the exception record.
  *
@@ -48,14 +48,15 @@ function retry(detail: string) {
 }
 
 /** How a reconciliation result is answered to the provider. Same mapping as the PayTech IPN. */
-function respond(result: ReconcileResult) {
+function respond(result: ReconcileResult, claimedPaid: boolean) {
   switch (result.kind) {
     case 'completed':            return ack('completed')
     case 'already_completed':    return ack('already_completed')
     case 'failed':               return ack('failed')
     case 'cancelled':            return ack('cancelled')
     case 'already_terminal':     return ack('already_terminal')
-    case 'pending':              return ack('unsettled:pending')
+    case 'pending':              // It says paid and the API does not show it yet: ask for the retry, not the daily sweep.
+                                 return claimedPaid ? retry('unsettled:pending') : ack('unsettled:pending')
     case 'unknown':              return retry(`unsettled:${result.reason}`)
     case 'refused':              return result.retryable ? retry(`refused:${result.reason}`) : ack(`refused:${result.reason}`)
     case 'conflict':             return ack(`conflict:${result.reason}`)
@@ -106,11 +107,11 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: 'unavailable' }, { status: 503 })
   }
 
-  // ── 4. correlate on the UNIQUE token stored when the checkout was opened ──
+  // ── 4. correlate on OUR reference, UNIQUE and minted when the checkout was opened ──
   const { data, error: lookupError } = await createAdminClient()
     .from('payments')
     .select(PAYMENT_COLUMNS)
-    .eq('provider_token', notification.transactionId)
+    .eq('reference', notification.reference)
     .maybeSingle()
   if (lookupError) {
     log.error('Bictorys webhook could not read the payment row')
@@ -118,28 +119,33 @@ export async function POST(req: Request) {
   }
   const payment = data as PaymentRow | null
   if (!payment) {
-    log.warn('Bictorys webhook referenced a transaction no payment carries')
-    return NextResponse.json({ error: 'unknown_transaction' }, { status: 404 })
+    log.warn('Bictorys webhook referenced an order no payment carries')
+    return NextResponse.json({ error: 'unknown_reference' }, { status: 404 })
   }
-
-  // Every notification is recorded, settled or not.
-  await touchIpnReceipt({ providerToken: notification.transactionId })
 
   if (payment.provider !== 'bictorys') {
     log.error({ paymentId: payment.id }, 'Bictorys webhook matched a payment from another provider')
-    await touchIpnReceipt({ providerToken: notification.transactionId, failureReason: 'provider_confusion' })
     return ack('provider_mismatch')
   }
+  if (!payment.provider_token) {
+    // No link was ever handed out for this attempt, so nothing can have been paid on it.
+    log.error({ paymentId: payment.id }, 'Bictorys webhook names an attempt that was never opened')
+    return ack('ineligible:never_opened')
+  }
+  const providerToken = payment.provider_token
+
+  // Every notification is recorded, settled or not.
+  await touchIpnReceipt({ providerToken })
 
   const fingerprint = bictorysNotificationFingerprint(raw, webhookSecret)
 
   // ── 5. what it claims must be ours. A mismatch grants nothing and is kept for a person. ──
-  const referenceOff = notification.merchantReference !== null && notification.merchantReference !== payment.reference
+  const referenceOff = notification.referencesDisagree
   const currencyOff = notification.currency !== null && notification.currency !== payment.currency
   if (referenceOff || currencyOff) {
     const detail = referenceOff ? 'webhook_reference_mismatch' : 'webhook_currency_mismatch'
     log.error({ paymentId: payment.id, detail }, 'Bictorys webhook does not describe this payment')
-    await touchIpnReceipt({ providerToken: notification.transactionId, failureReason: detail })
+    await touchIpnReceipt({ providerToken, failureReason: detail })
     const kept = await reportPaymentException({
       paymentId: payment.id,
       signal: referenceOff ? 'unverified_report' : 'currency_mismatch',
@@ -154,7 +160,7 @@ export async function POST(req: Request) {
   // ── 6. the provider decides, through the API — not the notification ──
   const result = await reconcileBictorysPayment(payment, { source: 'ipn', hint: notification.hint, fingerprint })
   log.info({ paymentId: payment.id, hint: notification.hint, result: result.kind }, 'Bictorys webhook reconciled')
-  return respond(result)
+  return respond(result, notification.hint === 'paid')
 }
 
 /** Everything that is not POST: a GET to this path can never fulfil anything. */

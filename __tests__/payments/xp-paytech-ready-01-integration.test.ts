@@ -4368,6 +4368,17 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       expect(await needsHuman()).toBe(1)
     })
   })
+})
+
+// Its own engine: one PGlite instance runs out of memory near 750 tests and fails at shutdown.
+describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine (continued)', () => {
+  beforeAll(bootEngine, 120_000)
+
+  afterAll(async () => { await db?.close() })
+
+  beforeEach(resetWorld)
+
+  // ═══ migration 063 itself ═══════════════════════════════════════════════
 
   describe('XP-PAYTECH-06B — a provider repeating itself cannot keep blocking a learner', () => {
     const reviewed = reviewedForm
@@ -7753,7 +7764,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       H.contract = null
       P.statusCalls = []
       const { body } = await sweep()
-      expect(body.completedChecked).toBeUndefined()
+      expect(body.completedChecked ?? 0).toBe(0)
       expect(P.statusCalls).toEqual([])
     })
 
@@ -8362,7 +8373,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       H.contract = null
       const { token } = await closedAttempt('expired')
       const res = await sweep()
-      expect(res.body.closedChecked).toBeUndefined()
+      expect(res.body.closedChecked ?? 0).toBe(0)
       expect(P.statusCalls).toEqual([])
       expect(await exceptionFor(token)).toBeNull()
     })

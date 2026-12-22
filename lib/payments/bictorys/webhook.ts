@@ -1,6 +1,6 @@
 import 'server-only'
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto'
-import { isValidBictorysTransactionId } from '@/lib/payments/bictorys/client'
+import { isValidBictorysId } from '@/lib/payments/bictorys/client'
 import type { SettlementHint } from '@/lib/payments/reconcile-core'
 
 /**
@@ -12,16 +12,16 @@ import type { SettlementHint } from '@/lib/payments/reconcile-core'
  * a static shared secret, not a signature: it proves the sender knows the
  * secret, not that the body is genuine or fresh. So it is NECESSARY, NOT
  * SUFFICIENT. A notification never settles anything: the route re-reads the
- * transaction from the Bictorys API, and only that answer decides.
+ * order's transactions from the Bictorys API, and only that answer decides.
  *
  * An HMAC signature (X-Webhook-Signature / X-Webhook-Timestamp) appears only in
  * the integration guide, marked optional, with no documented key or way to
  * enable it. It is not implemented: inventing its key would be guessing, and
  * replay is already harmless (completion is idempotent and decided by the API).
  *
- * The payload's `amount` is not cross-checked here: whether it is gross or net
- * of fees is not established (see settlement-contract.ts). Currency and
- * reference, which are unambiguous, are.
+ * The payment is found by OUR reference: the notification's `id` is a transaction id,
+ * which did not exist when the checkout was opened. The `amount` is not read here; the
+ * API's is the one compared with the price.
  */
 
 export const BICTORYS_WEBHOOK_SECRET_HEADER = 'x-secret-key'
@@ -39,10 +39,11 @@ export function webhookSecretMatches(presented: string | null, expected: string)
 }
 
 export interface BictorysNotification {
-  /** The Bictorys transaction id: our provider_token. */
   readonly transactionId: string
-  /** Our order reference as echoed, when present. */
-  readonly merchantReference: string | null
+  /** Our order reference, which finds the payment. */
+  readonly reference: string
+  /** `merchantReference` and `paymentReference` both came back, and disagree. */
+  readonly referencesDisagree: boolean
   /** Upper-cased currency, when present. */
   readonly currency: string | null
   /** What the notification claims. A hint for the exception record, never proof. */
@@ -51,7 +52,7 @@ export interface BictorysNotification {
 
 /**
  * Read only what the route needs. `null` when the body is not a usable
- * notification (not a JSON object, or no transaction id).
+ * notification (not a JSON object, no transaction id, or no order reference).
  */
 export function parseBictorysNotification(raw: string): BictorysNotification | null {
   let body: unknown
@@ -59,15 +60,20 @@ export function parseBictorysNotification(raw: string): BictorysNotification | n
   if (body === null || typeof body !== 'object' || Array.isArray(body)) return null
   const b = body as Record<string, unknown>
   const id = typeof b.id === 'string' ? b.id.trim() : ''
-  if (!isValidBictorysTransactionId(id)) return null
-  const ref = typeof b.merchantReference === 'string' && b.merchantReference.trim() ? b.merchantReference.trim() : null
+  if (!isValidBictorysId(id)) return null
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const merchantReference = text(b.merchantReference)
+  const paymentReference = text(b.paymentReference)
+  const reference = merchantReference ?? paymentReference
+  if (reference === null || reference.length > 64) return null
   const currency = typeof b.currency === 'string' && b.currency.trim() ? b.currency.trim().toUpperCase() : null
   const status = typeof b.status === 'string' ? b.status.trim().toLowerCase() : ''
   const hint: SettlementHint | null =
     status === 'succeeded' ? 'paid'
     : status === 'failed' || status === 'cancelled' ? 'cancelled'
     : null
-  return { transactionId: id, merchantReference: ref, currency, hint }
+  return { transactionId: id, reference, currency, hint,
+    referencesDisagree: merchantReference !== null && paymentReference !== null && merchantReference !== paymentReference }
 }
 
 /**

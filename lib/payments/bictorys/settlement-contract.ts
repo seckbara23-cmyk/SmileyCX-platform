@@ -1,27 +1,24 @@
 import 'server-only'
 
 /**
- * How a Bictorys transaction answer is read — CX-BICTORYS-02.
+ * How a Bictorys transaction is read — CX-BICTORYS-02, confirmed by CX-BICTORYS-03.
  *
- * Settlement is decided ONLY from `GET /pay/v1/transactions/{transactionId}`
- * (docs.bictorys.com/reference/gettransactiondetails), read through this
- * contract. A webhook body or a browser redirect never settles anything.
+ * Settlement is decided ONLY from `GET /pay/v1/transactions` with the secret key, read
+ * through this contract. A webhook body or a browser redirect never settles anything.
  *
- * ── WHY THE CONTRACT IS NULL ────────────────────────────────────────────────
+ * ── WHAT THE SANDBOX CONFIRMED (2026-12-22) ─────────────────────────────────
  *
- * The reference describes `amount` as « amount received or paid by the
- * merchant, net of fees », and also returns `merchantFees` and `customerFees`.
- * Which field (or sum) equals the GROSS price the learner was charged is not
- * established. Completing on the wrong one would either refuse every real
- * payment or accept a short one. Until a sandbox payment has been read and its
- * sanitised answer recorded as a fixture, the contract stays `null`: every
- * status check answers `unknown('contract_unconfirmed')`, nothing completes and
- * nothing is closed automatically. The PayTech integration used the same rule.
+ * The reference describes `amount` as « net of fees ». It is not, on an account where the
+ * merchant pays the fees: 9 900 and 14 900 XOF charged came back as exactly 9900 and
+ * 14900, with the fees beside them in `merchantFees` and `customerFees` 0. So the gross
+ * price is `amount`. Were the account ever switched to customer-paid fees and `amount`
+ * to include them, it would no longer equal our price: nothing would complete, and every
+ * payment would reach a person. It fails closed.
  *
- * Statuses documented for a transaction: succeeded, failed, cancelled, pending,
- * processing, reversed, authorized. `authorized` (captured or not?) and
- * `reversed` (refund or chargeback) are deliberately NOT mapped: an unmapped
- * word fails closed and reaches a person through the exception queue.
+ * Observed: succeeded (card, Wave), failed (declined card; a payment cancelled on the
+ * mobile-money page is ALSO `failed`), pending. Documented but not observed: cancelled,
+ * processing. `authorized` (captured or not?) and `reversed` (refund or chargeback) are
+ * deliberately NOT mapped: an unmapped word fails closed and reaches a person.
  */
 export interface BictorysSettlementContract {
   /** Where this contract was observed: the sandbox run and its fixture files. */
@@ -38,15 +35,9 @@ export interface BictorysSettlementContract {
   readonly pending: readonly string[]
 }
 
-/** The contract in force. `null` until the sandbox confirms the gross-amount field. */
-export const BICTORYS_SETTLEMENT_CONTRACT: BictorysSettlementContract | null = null
-
-/**
- * The documented candidate, used by the test suite to exercise every path with
- * simulated answers. It is NOT in force: `grossAmountPaths` is the open question.
- */
-export const BICTORYS_CANDIDATE_CONTRACT: BictorysSettlementContract = Object.freeze({
-  confirmedBy: 'SIMULATION ONLY — documented field names (gettransactiondetails); gross amount unconfirmed',
+/** The contract in force. `null` would turn automatic completion off. */
+export const BICTORYS_SETTLEMENT_CONTRACT: BictorysSettlementContract | null = Object.freeze({
+  confirmedBy: 'Bictorys sandbox, 2026-12-22; answers kept in __tests__/fixtures/bictorys-sandbox.json',
   grossAmountPaths: Object.freeze(['amount']),
   statusPath: 'status',
   currencyPath: 'currency',
