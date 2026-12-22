@@ -49,12 +49,23 @@ export default async function PackPage({ params }: Props) {
   }
   const ownsAll = user !== null && owned.length === pack.courses.length
 
-  const ctaHref = !user
-    ? `/login?next=${encodeURIComponent(packCheckoutHref(pack.code))}`
-    : purchasable
-      ? packCheckoutHref(pack.code)
-      : `/contact?offre=${encodeURIComponent(pack.code.toLowerCase())}`
-  const ctaLabel = !user ? 'Créer mon compte ou me connecter' : purchasable ? 'Acheter le pack' : 'Inscription bientôt disponible'
+  // Where the button sends this visitor.
+  //
+  //   checkout closed for them -> contact, signed in or not
+  //   open, no session         -> sign in, then the pack checkout
+  //   open, signed in          -> the pack checkout
+  //
+  // The closed arm comes first. It used to apply to signed-in learners only, so a
+  // visitor without a session was invited to sign in on the way to a checkout that
+  // could not open: a dead end, while the course pages already said « bientôt ».
+  const ctaHref = !purchasable
+    ? `/contact?offre=${encodeURIComponent(pack.code.toLowerCase())}`
+    : !user
+      ? `/login?next=${encodeURIComponent(packCheckoutHref(pack.code))}`
+      : packCheckoutHref(pack.code)
+  const ctaLabel = !purchasable
+    ? 'Inscription bientôt disponible'
+    : !user ? 'Créer mon compte ou me connecter' : 'Acheter le pack'
 
   return (
     <div className="cx-section">
