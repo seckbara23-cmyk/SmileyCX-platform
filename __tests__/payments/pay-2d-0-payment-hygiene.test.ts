@@ -88,6 +88,7 @@ describe('PAY-2D-0 · 1. the obsolete stub is gone, and nothing reached for it',
       'providers.ts',
       'purchase-eligibility.ts',
       'reconcile-core.ts',      // CX-BICTORYS-02: the provider-neutral reconciliation procedure
+      'sweep-lease.ts',         // CX-BICTORYS-02: one hourly sweep at a time; grants nothing
     ])
   })
 

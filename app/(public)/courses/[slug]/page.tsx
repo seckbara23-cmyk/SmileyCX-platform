@@ -16,6 +16,7 @@ import { COURSE_MODULES, COURSE_COPY } from '@/data/seed'
 // and `app/actions/enrollment.ts` still read it.
 import { PLATFORM_MODE } from '@/lib/pilot'
 import { bictorysCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { BICTORYS_METHOD_LABELS, confirmedPaymentMethods } from '@/lib/payments/bictorys/config'
 import { getPublicPathsForCourse, pathHref } from '@/lib/queries/catalogue'
 import { PUBLIC_PATHWAYS_VISIBLE } from '@/lib/catalogue/visibility'
 import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
@@ -718,11 +719,14 @@ export default async function CourseDetailPage({ params }: Props) {
                         <span className="text-lg font-extrabold text-dark">{formatPrice(price, currency)}</span>
                         <span className="text-xs text-cx-gray">Accès complet 6 mois</span>
                       </div>
-                      <div className="flex flex-wrap gap-1.5">
-                        {['🟠 Orange Money', '🔵 Wave', '💳 Carte'].map(m => (
-                          <span key={m} className="text-xs px-2 py-0.5 bg-light rounded-full text-cx-gray">{m}</span>
-                        ))}
-                      </div>
+                      {/* Only what the merchant account is confirmed to accept; none confirmed, none named. */}
+                      {confirmedPaymentMethods().length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {confirmedPaymentMethods().map(m => (
+                            <span key={m} className="text-xs px-2 py-0.5 bg-light rounded-full text-cx-gray first-letter:uppercase">{BICTORYS_METHOD_LABELS[m]}</span>
+                          ))}
+                        </div>
+                      )}
                     </>
                   )}
                 </div>

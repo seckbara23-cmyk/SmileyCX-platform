@@ -399,6 +399,7 @@ describe('AUTH-02 · 7. scope guard: nothing unrelated moved', () => {
       'providers.ts',
       'purchase-eligibility.ts',
       'reconcile-core.ts',      // CX-BICTORYS-02: the provider-neutral reconciliation procedure
+      'sweep-lease.ts',         // CX-BICTORYS-02: one hourly sweep at a time; grants nothing
     ])
     // PayDunya is still unwired: no module IMPORTS its transport. The PayTech
     // integration deliberately did not activate the PayDunya path.

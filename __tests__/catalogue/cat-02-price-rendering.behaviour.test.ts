@@ -228,6 +228,18 @@ describe('CAT-02 behaviour · the price on the page is the price in the database
     expect(text).not.toMatch(/phase pilote/i)
   })
 
+  it('names a payment method only once it is confirmed for the merchant account', async () => {
+    fixture = { course: PAID_COURSE }
+    const none = renderedText(await renderPage(PAID_COURSE.slug))
+    expect(none).not.toMatch(/Wave|Orange Money|carte/i)
+
+    vi.resetModules()
+    process.env.BICTORYS_PAYMENT_METHODS = 'wave,orange_money'
+    const two = renderedText(await renderPage(PAID_COURSE.slug))
+    expect(two).toMatch(/Wave Orange Money/)
+    expect(two).not.toMatch(/carte/i)
+  })
+
   it('a price change in the DATABASE changes the page, with no code change', async () => {
     // The actual definition of "database-backed": vary only the row.
     fixture = { course: { ...PAID_COURSE, price: 11000 } }
