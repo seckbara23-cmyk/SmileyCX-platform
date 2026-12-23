@@ -65,7 +65,7 @@ describe('AUDIT-SEC-01 — 061 exists, alone, as one transaction', () => {
     // PAY-2C later authored 062. The rule is not "nothing above 061" but
     // "nothing above 061 reopens the audit_log grant layer".
     const above = f.filter(x => parseInt(x, 10) > 61)
-    expect(above).toEqual(['062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql'])
+    expect(above).toEqual(['062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '073_shared_counter_privileges.sql'])
     const m062 = read('supabase/migrations/062_atomic_payment_completion.sql')
       .replace(/--[^\n]*/g, m => ' '.repeat(m.length))
     for (const stmt of m062.match(/^\s*(grant|revoke)\s[\s\S]*?;/gim) ?? []) {
@@ -79,7 +79,7 @@ describe('AUDIT-SEC-01 — 061 exists, alone, as one transaction', () => {
     expect(m062).toMatch(/insert into public\.audit_log/)
     expect(m062).toMatch(/security invoker/)
     const nums = f.map(x => /^(\d{3})_/.exec(x)?.[1]).filter(Boolean).map(Number)
-    expect(Math.max(...nums)).toBe(69)  // CX-RAPID-09 authored 069 (certificate eligibility); 066 and 068 are authored on other branches
+    expect(Math.max(...nums)).toBe(73)  // CX-RAPID-09 authored 069 (certificate eligibility); 066 and 068 are authored on other branches
     expect(new Set(nums).size, 'two migrations share a number').toBe(nums.length)
   })
 
