@@ -60,7 +60,7 @@ function respond(result: ReconcileResult, claimedPaid: boolean) {
     case 'cancelled':            return ack('cancelled')
     case 'expired':              return ack('expired')
     case 'already_terminal':     return ack('already_terminal')
-    case 'pending':              // It says paid and the API does not show it yet: ask for the retry, not the daily sweep.
+    case 'pending':              // It says paid and the API does not show it yet: ask for the retry, not the hourly sweep.
                                  return claimedPaid ? retry('unsettled:pending') : ack('unsettled:pending')
     case 'unknown':              return retry(`unsettled:${result.reason}`)
     case 'refused':              return result.retryable ? retry(`refused:${result.reason}`) : ack(`refused:${result.reason}`)

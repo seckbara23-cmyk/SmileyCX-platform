@@ -15,9 +15,10 @@ import type { SettlementHint } from '@/lib/payments/reconcile-core'
  * order's transactions from the Bictorys API, and only that answer decides.
  *
  * An HMAC signature (X-Webhook-Signature / X-Webhook-Timestamp) appears only in
- * the integration guide, marked optional, with no documented key or way to
- * enable it. It is not implemented: inventing its key would be guessing, and
- * replay is already harmless (completion is idempotent and decided by the API).
+ * the integration guide, marked optional. It must be enabled per webhook, by an id
+ * whose lookup is not documented, so it could not be tried and is not implemented.
+ * Once enabled it REPLACES X-Secret-Key, and every notification would be refused here:
+ * leave it off. Replay is already harmless (completion is idempotent and decided by the API).
  *
  * The payment is found by OUR reference: the notification's `id` is a transaction id,
  * which did not exist when the checkout was opened. The `amount` is not read here; the
