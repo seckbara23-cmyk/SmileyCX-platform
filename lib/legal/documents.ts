@@ -1,5 +1,6 @@
 /**
- * The four public legal texts of XP Client Academy, version 1.0 — XP-LAUNCH-FINAL-11.
+ * The four public legal texts of XP Client Academy — XP-LAUNCH-FINAL-11.
+ * Changes since 1.0 are listed, with the reason, in ./versions (VERSION HISTORY).
  *
  * Source: the documents XP CLIENT shared on 2026-11-08 (CGU/CGV v0.3, privacy
  * policy v0.2, legal notice v0.2), each « candidat à la version publiée 1.0 ».
@@ -45,8 +46,8 @@ export interface LegalText {
 
 export const CGU: LegalText = {
   title: 'Conditions générales d’utilisation (CGU)',
-  version: '1.0',
-  dated: 'novembre 2026',
+  version: '1.2',
+  dated: 'décembre 2026',
   intro: [],
   sections: [
     {
@@ -141,7 +142,7 @@ export const CGU: LegalText = {
             ['Hébergement du site', 'Vercel', 'Faire fonctionner le site'],
             ['Comptes, base de données, fichiers pédagogiques', 'Supabase', 'Conserver vos données, votre progression et les contenus'],
             ['E-mails de la plateforme', 'Resend', 'Envoyer les confirmations et messages'],
-            ['Paiement en ligne', 'PayTech', 'Traiter les paiements Wave, Orange Money et carte'],
+            ['Paiement en ligne', 'Bictorys', 'Traiter les paiements en ligne (mobile money, et carte bancaire si elle est proposée)'],
             ['Entraînement vocal', 'ElevenLabs', 'Conduire la conversation avec le client simulé'],
             ['Évaluation par intelligence artificielle', 'Anthropic', 'Aider à évaluer certains exercices, selon les formations'],
           ],
@@ -179,8 +180,8 @@ export const CGU: LegalText = {
 
 export const CGV: LegalText = {
   title: 'Conditions générales de vente (CGV)',
-  version: '1.0',
-  dated: 'novembre 2026',
+  version: '1.2',
+  dated: 'décembre 2026',
   intro: [],
   sections: [
     {
@@ -234,7 +235,7 @@ export const CGV: LegalText = {
         { ol: [
           'Vous créez votre compte et vous choisissez une formation ou un pack.',
           'Vous cochez la case d’acceptation des CGU et des CGV, la case de demande d’accès immédiat (article 7.1) et la case de certification d’âge (article 9).',
-          'Vous payez en ligne via notre prestataire de paiement PayTech, avec les moyens affichés au moment du paiement (Wave, Orange Money ou carte bancaire).',
+          'Vous payez en ligne via notre prestataire de paiement Bictorys, avec les moyens affichés au moment du paiement (par exemple Wave ou Orange Money, et la carte bancaire si elle est proposée).',
           'Votre commande est confirmée dès la validation du paiement. Vous recevez une confirmation par e-mail et l’accès à votre formation est activé automatiquement.',
         ] },
         { p: `XP ne conserve pas vos données de carte ou de compte de paiement : elles sont traitées par le prestataire de paiement. Le paiement est exigible en totalité au moment de la commande. XP n’ajoute aucun frais au prix affiché. Vous pouvez demander une facture ou un reçu à ${CONTACT_EMAIL}.` },
@@ -313,7 +314,7 @@ export const CGV: LegalText = {
         { h3: '10.1 Commande et paiement' },
         { ul: [
           'La commande se fait sur devis. Le devis est **valable 30 jours**. Il indique l’entreprise, le contact responsable, les formations, les quantités et le prix.',
-          'Le paiement est exigé à **100 % avant toute activation d’accès**, par lien de paiement sécurisé (carte bancaire ou mobile money) via notre prestataire. Une commande impayée n’ouvre aucun accès. Si le paiement n’est pas reçu avant la fin de validité du devis, la commande est annulée. D’autres moyens de paiement pourront être proposés plus tard.',
+          'Le paiement est exigé à **100 % avant toute activation d’accès**, par lien de paiement sécurisé (mobile money, ou carte bancaire si elle est proposée) via notre prestataire. Une commande impayée n’ouvre aucun accès. Si le paiement n’est pas reçu avant la fin de validité du devis, la commande est annulée. D’autres moyens de paiement pourront être proposés plus tard.',
         ] },
         { h3: '10.2 Remises de volume' },
         { p: 'La remise dépend du nombre de **personnes distinctes** dans une même commande, et non du nombre de formations. Exemple : 10 collaborateurs inscrits chacun à deux formations comptent pour 10 personnes (remise de 10 %).' },
@@ -381,8 +382,8 @@ export const CGV: LegalText = {
 
 export const PRIVACY: LegalText = {
   title: 'Politique de confidentialité',
-  version: '1.0',
-  dated: 'novembre 2026',
+  version: '1.2',
+  dated: 'décembre 2026',
   intro: [
     { p: '**En bref :** *Nous collectons le minimum de données pour vous donner accès à vos formations, vous délivrer vos certificats et vous aider en cas de problème. Nous ne vendons pas vos données. Vous pouvez à tout moment demander à les consulter, les corriger ou les supprimer.*' },
   ],
@@ -438,7 +439,8 @@ export const PRIVACY: LegalText = {
             ['Vercel', 'Hébergement du site'],
             ['Supabase', 'Comptes, authentification, base de données (progression, résultats) et stockage protégé des vidéos, documents et fichiers pédagogiques'],
             ['Resend', 'Envoi des e-mails de confirmation et de support'],
-            ['PayTech', 'Paiement en ligne (Wave, Orange Money, carte)'],
+            ['Bictorys', 'Paiement en ligne (mobile money, et carte bancaire si elle est proposée)'],
+            ['PayTech', 'Paiements en ligne effectués avant le passage à Bictorys : suivi, vérification et remboursement'],
             ['ElevenLabs', 'Conversation vocale de l’entraînement vocal'],
             ['Anthropic', 'Aide à l’évaluation de certains exercices, selon les formations'],
           ],
