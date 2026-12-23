@@ -31,11 +31,13 @@ import { rateLimitDb } from '@/lib/rate-limit'
 import { logAuditEvent } from '@/lib/audit/log'
 import { UuidSchema } from '@/lib/validation/schemas'
 import { paymentDatabaseAuthority } from '@/lib/payments/payment-database-guard'
+import { loadPaytechPaymentById } from '@/lib/payments/paytech-reconcile'
+// CX-BICTORYS-02: each stored payment is settled by its own provider (Bictorys, or a
+// legacy PayTech payment), through the same provider-neutral procedure.
 import {
-  closeAfterManualReconciliation,
-  loadPaytechPaymentById,
-  reconcilePaytechPayment,
-} from '@/lib/payments/paytech-reconcile'
+  closeStoredPaymentAfterManualReconciliation,
+  reconcileStoredPayment,
+} from '@/lib/payments/bictorys/reconcile'
 
 const VERIFY_LIMIT = { limit: 60, windowMs: 60 * 60 * 1000 }
 const CLOSE_LIMIT = { limit: 20, windowMs: 60 * 60 * 1000 }
@@ -68,7 +70,7 @@ export async function verifyPaytechPayment(formData: FormData): Promise<void> {
   const row = await loadPaytechPaymentById(paymentId)
   if (!row) back('not_found')
 
-  const result = await reconcilePaytechPayment(row, { source: 'admin' })
+  const result = await reconcileStoredPayment(row, { source: 'admin' })
 
   await logAuditEvent({
     eventType:     'payment.verification_requested',
@@ -80,7 +82,7 @@ export async function verifyPaytechPayment(formData: FormData): Promise<void> {
     outcome:       result.kind === 'completed' || result.kind === 'already_completed' ? 'success' : 'failure',
     reason:        'reason' in result ? result.reason : null,
     ip, userAgent,
-    metadata:      { paymentId: row.id, reference: row.reference, result: result.kind },
+    metadata:      { paymentId: row.id, reference: row.reference, provider: row.provider, result: result.kind },
   })
 
   // A refusal a retry should clear is a technical error, not a refused payment: no record
@@ -122,7 +124,7 @@ export async function closeUnpaidPaytechPayment(formData: FormData): Promise<voi
   })
   if (!attested) back('close_refused_audit_unavailable')
 
-  const outcome = await closeAfterManualReconciliation(row)
+  const outcome = await closeStoredPaymentAfterManualReconciliation(row)
   const succeeded = outcome.kind === 'closed'
 
   await logAuditEvent({

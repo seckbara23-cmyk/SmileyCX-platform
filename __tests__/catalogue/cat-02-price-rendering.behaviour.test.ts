@@ -185,12 +185,23 @@ async function renderPage(slug: string) {
 
 const ORIGINAL_ENV = { ...process.env }
 
+/**
+ * CX-BICTORYS-02: the server-side checkout switch the page asks is now Bictorys'
+ * (the provider of new payments). A usable test-mode configuration on a preview.
+ */
+const PAYMENTS_ON = {
+  BICTORYS_CHECKOUT_ENABLED: 'true', BICTORYS_CHECKOUT_AUDIENCE: 'public', BICTORYS_MODE: 'test',
+  BICTORYS_TEST_PUBLIC_KEY: 'pk_test_fixture', BICTORYS_TEST_SECRET_KEY: 'sk_test_fixture',
+  BICTORYS_TEST_WEBHOOK_SECRET: 'whsec_test_fixture_0123456789', VERCEL_ENV: 'preview',
+}
+
 beforeEach(() => {
   vi.resetModules()
   fixture = {}
   // The mode that used to cause the defect. Asserted, not assumed.
   process.env.NEXT_PUBLIC_PLATFORM_MODE = 'pilot'
   for (const k of ['PAYTECH_CHECKOUT_ENABLED', 'PAYTECH_CHECKOUT_AUDIENCE', 'PAYTECH_PILOT_USER_IDS', 'PAYTECH_MODE', 'PAYTECH_TEST_API_KEY', 'PAYTECH_TEST_API_SECRET', 'VERCEL_ENV']) delete process.env[k]
+  for (const k of Object.keys(process.env)) if (k.startsWith('BICTORYS_')) delete process.env[k]
 })
 afterEach(() => { process.env = { ...ORIGINAL_ENV } })
 
@@ -215,6 +226,18 @@ describe('CAT-02 behaviour · the price on the page is the price in the database
     expect(text).toMatch(/\bGratuit\b/)
     expect(text, 'a free course rendered a price amount').not.toContain('FCFA')
     expect(text).not.toMatch(/phase pilote/i)
+  })
+
+  it('names a payment method only once it is confirmed for the merchant account', async () => {
+    fixture = { course: PAID_COURSE }
+    const none = renderedText(await renderPage(PAID_COURSE.slug))
+    expect(none).not.toMatch(/Wave|Orange Money|carte/i)
+
+    vi.resetModules()
+    process.env.BICTORYS_PAYMENT_METHODS = 'wave,orange_money'
+    const two = renderedText(await renderPage(PAID_COURSE.slug))
+    expect(two).toMatch(/Wave Orange Money/)
+    expect(two).not.toMatch(/carte/i)
   })
 
   it('a price change in the DATABASE changes the page, with no code change', async () => {
@@ -366,7 +389,7 @@ describe('CAT-02 behaviour · the CTA never promises what the gate refuses', () 
   })
 
   it('...and DOES mention it once payments are on — so the check is not vacuous', async () => {
-    Object.assign(process.env, { PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_MODE: 'test', PAYTECH_TEST_API_KEY: 'k_test', PAYTECH_TEST_API_SECRET: 's_test', VERCEL_ENV: 'preview' })  // XP-PAYTECH-04: the server-side PayTech checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED
+    Object.assign(process.env, PAYMENTS_ON)  // XP-PAYTECH-04: a server-side checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED (Bictorys since CX-BICTORYS-02)
     fixture = { course: PAID_COURSE, user: null }
     expect(renderedText(await renderPage(PAID_COURSE.slug))).toMatch(/avant l.achat/i)
   })
@@ -396,7 +419,7 @@ describe('CAT-02 behaviour · the CTA never promises what the gate refuses', () 
   it('once payments ARE enabled, the same learner is sent to checkout', async () => {
     // Proves the state machine both ways — otherwise "never checkout" would
     // pass trivially against a page that had simply lost the ability.
-    Object.assign(process.env, { PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_MODE: 'test', PAYTECH_TEST_API_KEY: 'k_test', PAYTECH_TEST_API_SECRET: 's_test', VERCEL_ENV: 'preview' })  // XP-PAYTECH-04: the server-side PayTech checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED
+    Object.assign(process.env, PAYMENTS_ON)  // XP-PAYTECH-04: a server-side checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED (Bictorys since CX-BICTORYS-02)
     fixture = { course: PAID_COURSE, user: VERIFIED, profile: ACTIVE, access: NO_ACCESS }
     const el = await renderPage(PAID_COURSE.slug)
 
@@ -405,7 +428,7 @@ describe('CAT-02 behaviour · the CTA never promises what the gate refuses', () 
   })
 
   it('the FREE course never offers checkout, even with payments enabled', async () => {
-    Object.assign(process.env, { PAYTECH_CHECKOUT_ENABLED: 'true', PAYTECH_CHECKOUT_AUDIENCE: 'public', PAYTECH_MODE: 'test', PAYTECH_TEST_API_KEY: 'k_test', PAYTECH_TEST_API_SECRET: 's_test', VERCEL_ENV: 'preview' })  // XP-PAYTECH-04: the server-side PayTech checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED
+    Object.assign(process.env, PAYMENTS_ON)  // XP-PAYTECH-04: a server-side checkout switch replaces NEXT_PUBLIC_PAYMENTS_ENABLED (Bictorys since CX-BICTORYS-02)
     fixture = { course: FREE_COURSE, user: VERIFIED, profile: ACTIVE, access: NO_ACCESS }
     expect(hrefsOf(await renderPage(FREE_COURSE.slug)).some(h => h.startsWith('/checkout')),
       'a free course was sent to payment').toBe(false)

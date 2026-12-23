@@ -205,7 +205,7 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
             <p className="text-cx-gray">
               Ce paiement n&apos;a pas été finalisé. Si un montant a néanmoins été débité,
               contactez-nous en indiquant la référence ci-dessous : nous le vérifierons
-              auprès de PayTech. Vous pouvez réessayer depuis le catalogue.
+              auprès de notre prestataire de paiement. Vous pouvez réessayer depuis le catalogue.
             </p>
             <p className="text-xs text-cx-gray mt-4">
               Référence&nbsp;: <span className="font-mono">{String(payment.reference)}</span>

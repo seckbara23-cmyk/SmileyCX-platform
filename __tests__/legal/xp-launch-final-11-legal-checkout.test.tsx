@@ -28,13 +28,14 @@ const ROOT = process.cwd()
 const read = (p: string) => readFileSync(join(ROOT, p), 'utf8')
 const digits = (s: string) => s.replace(/[\s  ]/g, '')
 
-const startPaytechCheckout = vi.fn(async (..._a: unknown[]) => ({ error: 'stop' }))
-vi.mock('@/app/actions/paytech-checkout', () => ({
-  startPaytechCheckout: (...a: unknown[]) => startPaytechCheckout(...a),
-  startPaytechPackCheckout: vi.fn(),
+// CX-BICTORYS-02: the panels' button now calls the Bictorys action (same argument shape).
+const startCheckout = vi.fn(async (..._a: unknown[]) => ({ error: 'stop' }))
+vi.mock('@/app/actions/bictorys-checkout', () => ({
+  startCheckout: (...a: unknown[]) => startCheckout(...a),
+  startPackCheckout: vi.fn(),
 }))
 
-beforeEach(() => { startPaytechCheckout.mockClear() })
+beforeEach(() => { startCheckout.mockClear() })
 afterEach(() => cleanup())
 
 const DOCS: [string, LegalText, string][] = [
@@ -147,9 +148,12 @@ describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
       cgu: '1.0', cgv: '1.0', acceptedAt: '2026-11-09T15:00:00.000Z',
       immediateAccessRequested: true, adultOrGuardianCertified: true,
     })
-    const action = read('app/actions/paytech-checkout.ts')
-    expect(action).toMatch(/legal: checkoutConsentRecord\(new Date\(\)\)/)
-    expect(action).not.toMatch(/input\??\.consent\??\.acceptedAt|consent\.version\s*\)/)
+    // CX-BICTORYS-02: the Bictorys action records the consent the same way.
+    for (const f of ['app/actions/paytech-checkout.ts', 'app/actions/bictorys-checkout.ts']) {
+      const action = read(f)
+      expect(action, f).toMatch(/legal: checkoutConsentRecord\(new Date\(\)\)/)
+      expect(action, f).not.toMatch(/input\??\.consent\??\.acceptedAt|consent\.version\s*\)/)
+    }
   })
 })
 
@@ -157,7 +161,7 @@ describe('XP-LAUNCH-FINAL-11 · the three boxes at checkout', () => {
   async function panel() {
     const { default: CourseCheckoutPanel } = await import('@/components/payment/CourseCheckoutPanel')
     render(<CourseCheckoutPanel courseId="00000000-0000-4000-8000-0000000000c1" />)
-    return screen.getByRole('button', { name: /Payer avec PayTech/ }) as HTMLButtonElement
+    return screen.getByRole('button', { name: /Payer en ligne/ }) as HTMLButtonElement
   }
 
   it('three boxes, none ticked, and the button locked', async () => {
@@ -183,12 +187,12 @@ describe('XP-LAUNCH-FINAL-11 · the three boxes at checkout', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /activation immédiate/ }))
     expect(button.disabled).toBe(true)
     fireEvent.click(button)
-    expect(startPaytechCheckout).not.toHaveBeenCalled()
+    expect(startCheckout).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('checkbox', { name: /18 ans ou plus/ }))
     expect(button.disabled).toBe(false)
     fireEvent.click(button)
-    await waitFor(() => expect(startPaytechCheckout).toHaveBeenCalledTimes(1))
-    expect(startPaytechCheckout.mock.calls[0]).toEqual([{ courseId: '00000000-0000-4000-8000-0000000000c1', consent: tickedCheckoutConsent() }])
+    await waitFor(() => expect(startCheckout).toHaveBeenCalledTimes(1))
+    expect(startCheckout.mock.calls[0]).toEqual([{ courseId: '00000000-0000-4000-8000-0000000000c1', consent: tickedCheckoutConsent() }])
   })
 
   it('unticking one locks it again', async () => {
@@ -201,6 +205,7 @@ describe('XP-LAUNCH-FINAL-11 · the three boxes at checkout', () => {
 
   it('the payment button itself still renders no input: the boxes live in the panels (safeguard 7)', () => {
     expect(read('components/payment/PaytechCheckoutButton.tsx')).not.toMatch(/<input|<Input/)
+    expect(read('components/payment/CheckoutButton.tsx')).not.toMatch(/<input|<Input/)  // CX-BICTORYS-02: the button the panels render
     expect(read('components/payment/PackCheckoutPanel.tsx')).toMatch(/<CheckoutConsents scope="pack"/)
   })
 })
@@ -237,7 +242,7 @@ describe('XP-LAUNCH-FINAL-11 · the purchase confirmation e-mail (CGV art. 4.4)'
   })
 
   it('is sent once, on the fresh completion only, and never blocks it', () => {
-    const src = read('lib/payments/paytech-reconcile.ts')
+    const src = read('lib/payments/reconcile-core.ts')
     const fresh = src.indexOf("if (outcome.kind === 'already_completed') return outcome")
     const send = src.indexOf('await sendPaymentConfirmation(row.id)')
     expect(fresh).toBeGreaterThan(-1)

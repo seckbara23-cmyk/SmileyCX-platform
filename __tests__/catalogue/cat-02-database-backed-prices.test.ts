@@ -228,7 +228,8 @@ describe('CAT-02 · 5. the CTA cannot promise what the gate refuses', () => {
     // refuses — the dead end CAT-01 found.
     // XP-PAYTECH-04: the server-side PayTech checkout availability, not a NEXT_PUBLIC flag.
     // XP-PAYTECH-P2: asked for THIS visitor, so a pilot audience applies here too.
-    expect(code).toMatch(/paidPurchaseAvailable\s*=\s*paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
+    // CX-BICTORYS-02: the same per-visitor policy, now for Bictorys (the provider of new payments).
+    expect(code).toMatch(/paidPurchaseAvailable\s*=\s*bictorysCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
     expect(code).toMatch(/paidPurchaseAvailable[\s\S]{0,160}\/checkout\?course=/)
     expect(code).toMatch(/Inscription bient[oô]t disponible/)
   })

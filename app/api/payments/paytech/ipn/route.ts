@@ -155,6 +155,7 @@ function respond(result: ReconcileResult) {
     case 'already_completed':return ack('already_completed')
     case 'failed':           return ack('failed')
     case 'cancelled':        return ack('cancelled')
+    case 'expired':          return ack('expired')
     case 'already_terminal': return ack('already_terminal')
     case 'pending':          return ack('unsettled:pending')
     case 'unknown':          return retry(`unsettled:${result.reason}`)

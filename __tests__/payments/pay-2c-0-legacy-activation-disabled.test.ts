@@ -163,7 +163,8 @@ describe('PAY-2C-0 — the admin interface offers no activation control', () => 
     // XP-PAYTECH-04 (READY-A1) replaced the PayDunya wording: activation did
     // not "return with PayDunya" — it is now provider-confirmed only.
     expect(raw).toMatch(/Aucun paiement ne peut être marqué « payé » à la main/)
-    expect(raw).toMatch(/PayTech le confirme, de serveur à serveur/)
+    // CX-BICTORYS-04: whichever provider took the payment.
+    expect(raw).toMatch(/le prestataire de paiement \(Bictorys, ou PayTech pour les\s+paiements plus anciens\) le confirme, de serveur à serveur/)
     expect(raw).toMatch(/Admin → Accès/)
     expect(raw).not.toMatch(/PayDunya/)
   })
@@ -241,7 +242,10 @@ describe('PAY-2C-0 — repository-wide: no unauthorized payment-completion write
     // what it is allowed to do.
     // XP-PAYTECH-04 retired the legacy intent writer, so the exact list
     // SHRANK to two. An unreviewed third writer still fails.
+    // CX-BICTORYS-02: the Bictorys checkout action is the one reviewed addition. It makes
+    // exactly the same two writes as the PayTech one (pinned in 2b below).
     expect([...new Set(mutators)].sort()).toEqual([
+      'app/actions/bictorys-checkout.ts',
       'app/actions/paytech-checkout.ts',
       'lib/payments/payment-completion.ts',
     ])
@@ -261,6 +265,19 @@ describe('PAY-2C-0 — repository-wide: no unauthorized payment-completion write
     expect(checkout).not.toContain('completed_at')
     // The price comes from the course row, never from the caller.
     expect(checkout).toContain('course.price')
+
+    // 2b. CX-BICTORYS-02 — the Bictorys checkout: the same two writes and nothing else.
+    //     One insert of a pending intent, one compare-and-set update attaching the
+    //     provider token ('processing'), nothing terminal, the price from the course row.
+    const bictorys = strip(read('app/actions/bictorys-checkout.ts'))
+    expect(bictorys.match(/\.insert\(/g) ?? []).toHaveLength(1)
+    expect(bictorys.match(/\.update\(/g) ?? []).toHaveLength(1)
+    expect(bictorys).not.toMatch(/\.(upsert|delete|rpc)\(/)
+    expect(bictorys).toMatch(/\.insert\(\{[\s\S]{0,400}?status:\s*'pending'[\s\S]{0,200}?provider:\s*'bictorys'/)
+    expect(bictorys).toMatch(/\.update\(\{[\s\S]{0,200}?provider_token:[\s\S]{0,200}?status:\s*'processing'[\s\S]{0,200}?\}\)\s*\.eq\('id', paymentId\)\s*\.eq\('status', 'pending'\)\s*\.is\('provider_token', null\)/)
+    expect(bictorys).not.toMatch(/status:\s*['"](completed|refunded)['"]/)
+    expect(bictorys).not.toContain('completed_at')
+    expect(bictorys).toContain('course.price')
 
     // 3. the completion chokepoint: records forensics and terminal non-paid
     //    states. The grant itself happens inside migration 062, not here.

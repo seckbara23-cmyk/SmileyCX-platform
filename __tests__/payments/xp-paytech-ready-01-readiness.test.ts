@@ -62,18 +62,25 @@ vi.setConfig({ testTimeout: 30_000 })
 beforeEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals() })
 
 // ═══════════════════════════════════════════════════════════════════════════
-describe('READY-C1 FIXED — PayTech is the checkout journey', () => {
-  it('the checkout page renders the PayTech button, which calls startPaytechCheckout()', () => {
+// CX-BICTORYS-02: Bictorys replaced PayTech as the checkout journey for new payments. The
+// PayTech button and action are kept unchanged until decommissioning (pinned below).
+describe('READY-C1 FIXED — the provider checkout is the checkout journey', () => {
+  it('the checkout page renders the payment button, which calls the Bictorys startCheckout()', () => {
     const page = stripComments(read('app/(platform)/checkout/page.tsx'))
     // XP-LAUNCH-FINAL-11: the page renders the panel holding the three boxes of CGV art. 4,
-    // and the panel renders the PayTech button, locked until all three are ticked.
+    // and the panel renders the payment button, locked until all three are ticked.
     expect(page).toMatch(/import CourseCheckoutPanel from '@\/components\/payment\/CourseCheckoutPanel'/)
-    expect(page).toMatch(/<CourseCheckoutPanel courseId=/)
+    expect(page).toMatch(/<CourseCheckoutPanel\s+courseId=/)
     const panel = stripComments(read('components/payment/CourseCheckoutPanel.tsx'))
-    expect(panel).toMatch(/<PaytechCheckoutButton courseId=\{courseId\} consent=\{consent\} blocked=\{consent === null\}/)
-    const button = stripComments(read('components/payment/PaytechCheckoutButton.tsx'))
-    expect(button).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
+    expect(panel).toMatch(/<CheckoutButton courseId=\{courseId\} consent=\{consent\} blocked=\{consent === null\}/)
+    const button = stripComments(read('components/payment/CheckoutButton.tsx'))
+    expect(button).toMatch(/import \{ startCheckout, startPackCheckout \} from '@\/app\/actions\/bictorys-checkout'/)
+    expect(button).toMatch(/startCheckout\(\{ courseId: courseId \?\? '', consent \}\)/)
     expect(button).toMatch(/window\.location\.assign\(destination\)/)
+    // The retired PayTech button is unchanged.
+    const paytech = stripComments(read('components/payment/PaytechCheckoutButton.tsx'))
+    expect(paytech).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
+    expect(paytech).toMatch(/window\.location\.assign\(destination\)/)
   })
 
   it('startPaytechCheckout() has exactly one caller: the button', () => {
@@ -83,12 +90,22 @@ describe('READY-C1 FIXED — PayTech is the checkout journey', () => {
     expect(callers).toEqual(['components/payment/PaytechCheckoutButton.tsx'])
   })
 
+  it('CX-BICTORYS-02: the Bictorys checkout actions have exactly one caller: the button', () => {
+    const callers = APP_SOURCES
+      .filter(f => f !== 'app/actions/bictorys-checkout.ts')
+      .filter(f => /from '@\/app\/actions\/bictorys-checkout'|\bstart(Pack)?Checkout\(/.test(stripComments(read(f))))
+    expect(callers).toEqual(['components/payment/CheckoutButton.tsx'])
+  })
+
   it('the page and the course CTA are gated by the SAME server-side availability', () => {
     // XP-PAYTECH-P2: the same per-user policy, asked with the session's id.
+    // CX-BICTORYS-02: Bictorys' policy, the one its checkout action applies again.
     expect(stripComments(read('app/(platform)/checkout/page.tsx')))
-      .toMatch(/if \(!paytechCheckoutAvailabilityFor\(user\.id\)\.available\)/)
+      .toMatch(/if \(!bictorysCheckoutAvailabilityFor\(user\.id\)\.available\)/)
     expect(stripComments(read('app/(public)/courses/[slug]/page.tsx')))
-      .toMatch(/paidPurchaseAvailable = paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
+      .toMatch(/paidPurchaseAvailable = bictorysCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
+    const action = stripComments(read('app/actions/bictorys-checkout.ts'))
+    expect(action).toMatch(/bictorysCheckoutAvailabilityFor\(userId\)/)
   })
 
   it('the legacy dead end is gone: the confirm page redirects, the legacy action refuses', () => {
@@ -111,6 +128,7 @@ describe('READY-C2 FIXED — XP Client Academy collects no card data (safeguard 
       expect(src, `${f} renders a card field`).not.toMatch(/Numéro de carte|label="CVV"|placeholder="MM\/AA"|1234 5678 9012 3456/)
     }
     expect(read('components/payment/PaytechCheckoutButton.tsx')).not.toMatch(/<input|<Input/)
+    expect(read('components/payment/CheckoutButton.tsx')).not.toMatch(/<input|<Input/)  // CX-BICTORYS-02
   })
 
   it('the browser flag that used to switch the card form on is retired', () => {
@@ -306,9 +324,9 @@ describe('READY-P2 FIXED — unresolved payments are retried and reconciled', ()
       .toEqual([true, true, false, false])
   })
 
-  it('a daily sweep is scheduled, authenticated and public on the cron host', () => {
+  it('an hourly sweep is scheduled, authenticated and public on the cron host', () => {
     const cron = JSON.parse(read('vercel.json')) as { crons: { path: string; schedule: string }[] }
-    expect(cron.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '0 5 * * *' }])
+    expect(cron.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
     const route = read('app/api/payments/paytech/reconcile/route.ts')
     expect(route).toMatch(/timingSafeEqual/)
     expect(route).toMatch(/CRON_SECRET/)
@@ -349,6 +367,32 @@ describe('READY-A1 FIXED — the admin payment view tells the truth', () => {
     expect(html).toMatch(/Vérifier auprès de PayTech/)
     expect(html).not.toMatch(/PayDunya/)
   })
+
+  it('CX-BICTORYS-04: an open Bictorys payment can be checked and closed here too, and only one that is stuck is listed as to reconcile', async () => {
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+    const row = (reference: string, over: Record<string, unknown>) => ({
+      id: reference, amount: 9900, currency: 'XOF', method: 'card', reference, provider: 'bictorys', provider_mode: 'live',
+      failure_reason: null, last_ipn_at: null, completed_at: null, status: 'processing', created_at: minutesAgo(5),
+      profiles: { full_name: 'A', email: 'a@x' }, courses: { title: 'C' }, ...over,
+    })
+    H.rows = [
+      row('SCX-FRESH', {}),
+      row('SCX-UNPAID', { created_at: minutesAgo(90), failure_reason: 'settlement_pending' }),
+      row('SCX-STUCK', { created_at: minutesAgo(5 * 60), failure_reason: 'settlement_pending' }),
+      row('SCX-UNREADABLE', { failure_reason: 'settlement_unknown:status_unrecognised' }),
+      row('SCX-ABANDONED', { created_at: minutesAgo(600), status: 'expired', failure_reason: 'settlement_expired' }),
+    ]
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { default: AdminPaymentsPage } = await import('@/app/(admin)/admin/payments/page')
+    const all = renderToStaticMarkup(await AdminPaymentsPage({}))
+    expect(all.match(/Vérifier auprès de Bictorys/g), 'every open attempt, and no closed one').toHaveLength(4)
+    expect(all.match(/dans le tableau de bord Bictorys que ce paiement/g)).toHaveLength(4)
+    expect(all).not.toMatch(/Vérifier auprès de PayTech/)
+    expect(all).toContain('À rapprocher (2)')
+    const list = renderToStaticMarkup(await AdminPaymentsPage({ searchParams: Promise.resolve({ filter: 'reconcile' }) } as never))
+    for (const shown of ['SCX-STUCK', 'SCX-UNREADABLE']) expect(list).toContain(shown)
+    for (const hidden of ['SCX-FRESH', 'SCX-UNPAID', 'SCX-ABANDONED']) expect(list).not.toContain(hidden)
+  })
 })
 
 describe('READY-D1 FIXED — the code\'s documentation matches the code', () => {
@@ -373,7 +417,11 @@ describe('READY-D1 FIXED — the code\'s documentation matches the code', () => 
 describe('DATABASE GUARD — the structure that keeps every payment write behind it', () => {
   it('only the chokepoint and the checkout action write to payments', () => {
     const writers = APP_SOURCES.filter(f => /\.from\(\s*'payments'\s*\)\s*\.(insert|update|upsert|delete)\b/.test(read(f)))
-    expect(writers.map(f => f.replace(/\\/g, '/')).sort()).toEqual(['app/actions/paytech-checkout.ts', 'lib/payments/payment-completion.ts'])
+    // CX-BICTORYS-02: the Bictorys checkout action is the one reviewed addition (the same
+    // pending insert and token update as the PayTech one, pinned in pay-2c-0).
+    expect(writers.map(f => f.replace(/\\/g, '/')).sort()).toEqual([
+      'app/actions/bictorys-checkout.ts', 'app/actions/paytech-checkout.ts', 'lib/payments/payment-completion.ts',
+    ])
   })
 
   it('complete_payment and every status write in the chokepoint ask first', () => {
@@ -388,10 +436,13 @@ describe('DATABASE GUARD — the structure that keeps every payment write behind
   })
 
   it('checkout asks before its first write', () => {
-    const src = stripComments(read('app/actions/paytech-checkout.ts'))
-    expect(src.indexOf('paymentDatabaseAuthority()')).toBeGreaterThan(-1)
-    expect(src.indexOf('paymentDatabaseAuthority()')).toBeLessThan(src.indexOf('.insert('))
-    expect(src.indexOf('paymentDatabaseAuthority()')).toBeLessThan(src.indexOf('closeUnopenedAttempt({'))
+    // CX-BICTORYS-02: the Bictorys checkout action obeys the same rule.
+    for (const f of ['app/actions/paytech-checkout.ts', 'app/actions/bictorys-checkout.ts']) {
+      const src = stripComments(read(f))
+      expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeGreaterThan(-1)
+      expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeLessThan(src.indexOf('.insert('))
+      expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeLessThan(src.indexOf('closeUnopenedAttempt({'))
+    }
   })
 
   it('the admin actions ask before the rate limit and before the audit row', () => {
@@ -406,7 +457,8 @@ describe('DATABASE GUARD — the structure that keeps every payment write behind
   })
 
   it('the IPN and the sweep ask before they touch a payment', () => {
-    for (const f of ['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts']) {
+    // CX-BICTORYS-02: and the Bictorys notification handler.
+    for (const f of ['app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts', 'app/api/payments/bictorys/webhook/route.ts']) {
       const src = stripComments(read(f))
       expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeGreaterThan(-1)
       expect(src.indexOf('paymentDatabaseAuthority()'), f).toBeLessThan(src.indexOf(".from('payments')"))
@@ -416,6 +468,11 @@ describe('DATABASE GUARD — the structure that keeps every payment write behind
   it('the IPN still authenticates before reading anything', () => {
     const src = stripComments(read('app/api/payments/paytech/ipn/route.ts'))
     expect(src.indexOf('verifySharedSecretOnly(payload')).toBeLessThan(src.indexOf('paymentDatabaseAuthority()'))
+    // CX-BICTORYS-02: the Bictorys notification checks its secret before anything is read.
+    const bictorys = stripComments(read('app/api/payments/bictorys/webhook/route.ts'))
+    expect(bictorys.indexOf('webhookSecretMatches(')).toBeGreaterThan(-1)
+    expect(bictorys.indexOf('webhookSecretMatches(')).toBeLessThan(bictorys.indexOf('paymentDatabaseAuthority()'))
+    expect(bictorys.indexOf('webhookSecretMatches(')).toBeLessThan(bictorys.indexOf(".from('payments')"))
   })
 })
 
@@ -468,7 +525,7 @@ describe('vercel.json — this branch does not create a preview deployment', () 
   })
 
   it('still declares the sweep', () => {
-    expect(config.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '0 5 * * *' }])
+    expect(config.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
   })
 })
 
@@ -1023,9 +1080,26 @@ describe('XP-PAYTECH-05 — the admin queue', () => {
     expect(await render([view()])).not.toContain('Désaccord enregistré avec PayTech')
   })
 
+  it('CX-BICTORYS-04: a Bictorys record never sends anyone to PayTech, whatever it says', async () => {
+    const payment = { reference: 'SCX-B', status: 'expired', amount: 9900, currency: 'XOF', providerMode: 'live', provider: 'bictorys' }
+    const signals = ['paid_hint', 'unverified_report', 'provider_paid', 'completion_refused', 'provider_pending', 'provider_not_paid', 'cancel_hint', 'amount_mismatch', 'currency_mismatch']
+    const answers = [null, 'provider_paid', 'provider_not_paid', 'provider_pending', 'settlement_amount_mismatch', 'settlement_amount_unreadable', 'settlement_status_unrecognised']
+    for (const status of ['processing', 'expired', 'completed', 'refunded']) for (const state of ['open', 'resolved']) for (const lastSignal of signals) {
+      const html = await render(answers.flatMap(providerAnswer => ['not_assessed', 'required'].map(refundState => view({
+        id: `${providerAnswer}-${refundState}`, state, lastSignal, detail: providerAnswer, refundState, providerAnswer,
+        providerAnswers: providerAnswer ? [providerAnswer] : [], providerAmount: 19800, providerAmounts: [9900, 19800],
+        paymentReceived: 'confirmed_by_provider', postSettlementReportAt: state === 'resolved' ? '2026-10-03T00:00:00Z' : null,
+        differentReportAt: '2026-10-03T00:00:00Z', differentSignal: lastSignal, notificationCount: 2, evidenceCount: 3, repeatCount: 1,
+        payment: { ...payment, status },
+      }))))
+      expect(html, `${status} ${state} ${lastSignal}`).not.toMatch(/PayTech|\{[PU]\}/)
+      expect(html).toContain('Bictorys')
+    }
+  })
+
   it('the queue says it does not replace the dashboard, even when it is empty', async () => {
     for (const html of [await render([view()]), await render([])]) {
-      expect(html).toContain('complète le rapprochement avec le tableau de bord PayTech')
+      expect(html).toContain('complète le rapprochement avec le tableau de bord du prestataire de paiement')
     }
   })
 
@@ -1066,15 +1140,16 @@ describe('XP-PAYTECH-05 — the admin queue', () => {
     }
 
     it('says nothing while the sweep is recent', async () => {
-      expect(await health({ readable: true, at: '2026-10-31T05:00:00Z' })).toBe('')
-      expect(await health({ readable: true, at: '2026-10-30T01:00:00Z' })).toBe('')
+      expect(await health({ readable: true, at: '2026-10-31T11:07:00Z' })).toBe('')
+      // Vercel can skip a run: one or two missing hours are not a stopped sweep.
+      expect(await health({ readable: true, at: '2026-10-31T09:07:00Z' })).toBe('')
     })
     it('a recent sweep with nobody to alert is not healthy', async () => {
-      const html = await health({ readable: true, at: '2026-10-31T05:00:00Z' }, 0)
+      const html = await health({ readable: true, at: '2026-10-31T11:07:00Z' }, 0)
       expect(html).toContain('Aucun destinataire d’alerte')
     })
     it('warns when the last one is too old', async () => {
-      const html = await health({ readable: true, at: '2026-10-29T05:00:00Z' })
+      const html = await health({ readable: true, at: '2026-10-31T08:07:00Z' })
       expect(html).toContain('n’a pas abouti depuis')
       expect(html).toContain('role="alert"')
     })
@@ -1097,9 +1172,9 @@ describe('XP-PAYTECH-05 — the admin queue', () => {
       expect(html).toContain('n’a pas abouti depuis')
       expect(html).toContain('Aucun destinataire d’alerte')
     })
-    it('the page shows it where PayTech can be processed, and wherever a record waits for a person', () => {
+    it('the page shows it where a provider can be processed, and wherever a record waits for a person', () => {
       const page = read('app/(admin)/admin/payments/page.tsx')
-      expect(page).toMatch(/\(paytechProcessingAvailability\(\)\.available \|\| \(openExceptions \?\? 0\) > 0\) && \(\s*<SweepHealth/)
+      expect(page).toMatch(/\(paytechProcessingAvailability\(\)\.available \|\| bictorysProcessingAvailability\(\)\.available \|\| \(openExceptions \?\? 0\) > 0\) && \(\s*<SweepHealth/)
     })
   })
 

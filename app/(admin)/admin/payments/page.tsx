@@ -7,7 +7,7 @@ import {
   paymentExceptionQueue,
   watchedPaymentIds,
 } from '@/lib/payments/payment-exceptions'
-import { paytechProcessingAvailability } from '@/lib/payments/providers'
+import { bictorysProcessingAvailability, paytechProcessingAvailability } from '@/lib/payments/providers'
 import { ownerEmails } from '@/lib/auth/owner-email'
 import { verifyPaytechPayment, closeUnpaidPaytechPayment } from './reconcile-actions'
 import ExceptionQueue, { SweepHealth } from './ExceptionQueue'
@@ -15,7 +15,7 @@ import type { Metadata } from 'next'
 
 // PAY-2C-0. `activateEnrollment` is deliberately NOT imported: it marked a
 // payment completed without the provider, and it now refuses. XP-PAYTECH-04
-// adds the only two operator actions a payment may receive — "ask PayTech" and
+// adds the only two operator actions a payment may receive — "ask the provider" and
 // "close as unpaid after a manual check" — neither of which can mark one paid.
 // XP-PAYTECH-05 adds the exception queue, whose decisions sit on the exception
 // record and cannot mark a payment paid either.
@@ -43,6 +43,8 @@ const STATUS_COLOR: Record<string, string> = {
   refunded:   'bg-purple-100 text-purple-700',
 }
 
+const PROVIDER_LABEL: Record<string, string> = { bictorys: 'Bictorys', paytech: 'PayTech' }
+
 const METHOD_LABEL: Record<string, string> = {
   orange_money: 'Orange Money',
   wave:         'Wave',
@@ -51,29 +53,30 @@ const METHOD_LABEL: Record<string, string> = {
 
 /** Fixed operator messages, keyed by the code the actions redirect with. Nothing is reflected. */
 const NOTICE: Record<string, string> = {
-  verify_completed:         'PayTech a confirmé le paiement : il est enregistré et l’accès est accordé.',
+  verify_completed:         'Le prestataire a confirmé le paiement : il est enregistré et l’accès est accordé.',
   verify_already_completed: 'Ce paiement était déjà confirmé.',
-  verify_failed:            'PayTech indique un échec : le paiement est clôturé.',
-  verify_cancelled:         'PayTech indique une annulation : le paiement est clôturé.',
-  verify_already_terminal:  'Ce paiement était déjà clôturé. Si PayTech le dit réglé, une anomalie a été ouverte : voir la file des anomalies.',
-  verify_pending:           'PayTech indique un paiement en attente. Le statut du paiement n’a pas changé ; un dossier le concernant a pu changer d’état (voir la file des anomalies).',
-  verify_unknown:           'PayTech n’a pas pu donner de réponse exploitable (contrat de statut non confirmé, service injoignable ou état inconnu). Le statut du paiement n’a pas changé ; un dossier a pu être ouvert (voir la file des anomalies).',
-  verify_conflict:          'PayTech n’a pas confirmé de paiement et sa réponse ne correspond pas à ce paiement (voir « Motif »). Le statut du paiement n’a pas changé et une anomalie est enregistrée. Vérifiez le tableau de bord PayTech : vous pouvez clôturer si aucun paiement n’a abouti, puis traiter l’anomalie. Si PayTech l’indique encore en attente, ce paiement peut encore aboutir : un paiement tardif reviendrait ici comme anomalie.',
-  verify_refused:           'PayTech indique un paiement que la plateforme refuse d’honorer automatiquement (voir « Motif »). Une anomalie est ouverte : décidez-la dans la file des anomalies (remboursement ou accès).',
-  verify_retry:             'Erreur passagère pendant l’enregistrement du paiement : rien n’a été décidé et aucun dossier n’a été ouvert. Réessayez « Vérifier » ; le contrôle quotidien réessaiera aussi.',
+  verify_failed:            'Le prestataire indique un échec : le paiement est clôturé.',
+  verify_cancelled:         'Le prestataire indique une annulation : le paiement est clôturé.',
+  verify_expired:           'Aucun paiement reçu et page de paiement expirée : la commande est clôturée.',
+  verify_already_terminal:  'Ce paiement était déjà clôturé. Si le prestataire le dit réglé, une anomalie a été ouverte : voir la file des anomalies.',
+  verify_pending:           'Le prestataire indique un paiement en attente. Le statut du paiement n’a pas changé ; un dossier le concernant a pu changer d’état (voir la file des anomalies).',
+  verify_unknown:           'Le prestataire n’a pas pu donner de réponse exploitable (contrat de statut non confirmé, service injoignable ou état inconnu). Le statut du paiement n’a pas changé ; un dossier a pu être ouvert (voir la file des anomalies).',
+  verify_conflict:          'Le prestataire n’a pas confirmé de paiement et sa réponse ne correspond pas à ce paiement (voir « Motif »). Le statut du paiement n’a pas changé et une anomalie est enregistrée. Vérifiez son tableau de bord : vous pouvez clôturer si aucun paiement n’a abouti, puis traiter l’anomalie. Si PayTech l’indique encore en attente, ce paiement peut encore aboutir : un paiement tardif reviendrait ici comme anomalie.',
+  verify_refused:           'Le prestataire indique un paiement que la plateforme refuse d’honorer automatiquement (voir « Motif »). Une anomalie est ouverte : décidez-la dans la file des anomalies (remboursement ou accès).',
+  verify_retry:             'Erreur passagère pendant l’enregistrement du paiement : rien n’a été décidé et aucun dossier n’a été ouvert. Réessayez « Vérifier » ; le contrôle automatique réessaiera aussi, toutes les heures.',
   verify_ineligible:        'Ce paiement ne peut pas être vérifié automatiquement (voir « Motif »).',
   verify_exception_unrecorded: 'Un signalement n’a pas pu être enregistré. Actualisez la page : si le paiement est encore en cours, réessayez ; sinon, revérifiez-le depuis la file des anomalies.',
   close_done:               'Paiement clôturé comme non abouti. L’apprenant peut relancer un paiement, sauf si une anomalie le concerne encore.',
   close_done_exception:     'Paiement clôturé. Une anomalie reste ouverte pour cette tentative : traitez-la dans la file des anomalies. Tant qu’elle est ouverte, elle peut empêcher l’apprenant de relancer un paiement.',
   exception_confirm_received_done: 'Réception des fonds enregistrée. Aucun accès n’a été accordé.',
   exception_dismiss_done:   'Anomalie classée : rien à rembourser.',
-  exception_require_refund_done: 'Remboursement marqué comme nécessaire. Rien n’a été envoyé : effectuez-le auprès de PayTech, puis enregistrez-le ici.',
+  exception_require_refund_done: 'Remboursement marqué comme nécessaire. Rien n’a été envoyé. S’il est déjà fait chez le prestataire de paiement, ne le refaites pas : enregistrez-le ici. Sinon, effectuez-le une seule fois, puis enregistrez-le.',
   exception_record_access_done: 'Accès rattaché à ce paiement. Aucun accès n’a été créé par cette action.',
   exception_refund_recorded: 'Remboursement enregistré.',
   exception_refund_recorded_access_live: 'Remboursement enregistré. L’apprenant garde un accès actif à cette formation : révoquez-le dans Accès formations si nécessaire.',
   exception_refund_already_recorded: 'Ce remboursement était déjà enregistré.',
   exception_refund_invalid: 'Référence, montant, devise ou date du remboursement invalide.',
-  exception_rechecked:      'PayTech a été interrogé si un contrat de statut est confirmé. Consultez l’état ci-dessous.',
+  exception_rechecked:      'Le prestataire a été interrogé si un contrat de statut est confirmé. Consultez l’état ci-dessous.',
   exception_refused_exception_not_open: 'Cette anomalie n’est plus ouverte. Actualisez.',
   exception_refused_exception_not_found: 'Anomalie introuvable.',
   exception_refused_receipt_already_confirmed: 'La réception des fonds est déjà confirmée.',
@@ -85,30 +88,30 @@ const NOTICE: Record<string, string> = {
   exception_refused_refund_already_recorded: 'Refusé : un autre remboursement est déjà enregistré pour cette anomalie.',
   exception_refused_refund_reference_reused: 'Refusé : cette référence de remboursement est déjà utilisée.',
   exception_refused_refund_reference_invalid: 'Référence de remboursement invalide.',
-  exception_refused_refund_amount_invalid: 'Refusé : le montant doit être celui du paiement, ou celui que PayTech a indiqué.',
+  exception_refused_refund_amount_invalid: 'Refusé : le montant doit être celui du paiement, ou celui que le prestataire a indiqué.',
   exception_refused_refund_partial_not_supported: 'Refusé : seul un remboursement intégral peut être enregistré. Rien n’a été modifié.',
-  exception_refused_refund_charged_attestation_required: 'Refusé : PayTech a annoncé en dernier un montant plus élevé. Pour enregistrer celui-ci, attestez que c’est la totalité de ce qui a été reçu. Rien n’a été modifié.',
+  exception_refused_refund_charged_attestation_required: 'Refusé : le prestataire a annoncé en dernier un montant plus élevé. Pour enregistrer celui-ci, attestez que c’est la totalité de ce qui a été reçu. Rien n’a été modifié.',
   exception_refused_receipt_not_operator_confirmed: 'Seule une confirmation faite par un administrateur peut être annulée.',
   exception_withdraw_receipt_done: 'Confirmation de réception annulée.',
   exception_acknowledge_report_done: 'Signalement marqué comme vérifié. Aucun fait réglé n’a changé.',
   exception_refused_no_report_to_review: 'Aucun signalement à vérifier sur cette anomalie.',
   exception_refused_exception_not_resolved: 'Cette anomalie est déjà ouverte. Actualisez.',
-  exception_refused_evidence_changed: 'Ce dossier a changé pendant votre vérification. Actualisez, vérifiez de nouveau le tableau de bord PayTech, puis décidez. Rien n’a été modifié.',
+  exception_refused_evidence_changed: 'Ce dossier a changé pendant votre vérification. Actualisez, vérifiez de nouveau le tableau de bord du prestataire, puis décidez. Rien n’a été modifié.',
   exception_refused_evidence_version_required: 'Ce formulaire ne dit pas quelle version du dossier il montrait. Actualisez, puis décidez. Rien n’a été modifié.',
   exception_reopen_after_review_done: 'Le dossier est de nouveau à traiter.',
   exception_withdraw_refund_done: 'Décision de remboursement annulée.',
   exception_refused_refund_currency_mismatch: 'Refusé : la devise ne correspond pas au paiement.',
   exception_refused_refund_date_invalid: 'Refusé : la date doit être comprise entre la création du paiement et aujourd’hui.',
   exception_refused_environment_refused: 'Opération refusée sur ce déploiement : il ne peut pas agir sur cette base de données. Rien n’a été modifié.',
-  close_refused_provider_says_paid:    'Clôture refusée : PayTech indique que ce paiement a abouti.',
-  close_refused_provider_says_pending: 'Clôture refusée : PayTech indique que ce paiement peut encore être réglé. La clôture sera possible 7 jours après la création de la tentative.',
+  close_refused_provider_says_paid:    'Clôture refusée : le prestataire indique que ce paiement a abouti.',
+  close_refused_provider_says_pending: 'Clôture refusée : le prestataire indique que ce paiement peut encore être réglé. Une commande Bictorys impayée se clôture seule, environ trois heures après son ouverture. Pour une commande PayTech, la clôture sera possible 7 jours après sa création.',
   close_refused_audit_unavailable: 'Clôture refusée : votre attestation n’a pas pu être enregistrée. Rien n’a été modifié. Réessayez.',
   close_refused_report_unrecorded: 'Un signalement n’a pas pu être enregistré. Actualisez la page : si le paiement est encore en cours, réessayez ; sinon, revérifiez-le depuis la file des anomalies.',
   close_refused_not_open:   'Clôture refusée : ce paiement n’est plus en cours.',
   close_refused_ineligible: 'Clôture refusée : ce paiement ne peut pas être clôturé ici (voir « Motif »).',
   close_refused_race:       'Clôture refusée : le paiement a changé entre-temps. Actualisez.',
   close_reason_required:    'Indiquez un motif (10 caractères minimum).',
-  close_attestation_required: 'Cochez la confirmation de vérification dans le tableau de bord PayTech.',
+  close_attestation_required: 'Cochez la confirmation de vérification dans le tableau de bord du prestataire.',
   environment_refused:      'Opération refusée sur ce déploiement : il ne peut pas agir sur cette base de données. Rien n’a été modifié.',
   close_refused_environment_refused: 'Opération refusée sur ce déploiement : il ne peut pas agir sur cette base de données. Rien n’a été modifié.',
   rate_limited:             'Trop de demandes. Réessayez dans quelques minutes.',
@@ -138,11 +141,24 @@ interface PaymentRow {
 }
 
 const STALE_MS = 30 * 60 * 1000
+/**
+ * An unpaid Bictorys order closes by itself: its page is dead after 30 minutes, and the
+ * hourly sweep closes it two hours later. One still open after this needs a person.
+ */
+const BICTORYS_STALE_MS = 4 * 60 * 60 * 1000
+
+/** Providers whose open attempts can be checked and closed from this page. */
+const RECONCILABLE = ['paytech', 'bictorys']
 
 /** Needs a human: stale in flight, or carrying a refusal or an unresolved check. */
 function needsReconciliation(p: PaymentRow, now: number): boolean {
-  if (p.provider !== 'paytech') return false
   const inFlight = p.status === 'pending' || p.status === 'processing'
+  if (p.provider === 'bictorys') {
+    // A closed order that was simply never paid is ordinary. What is not is in the queue of anomalies.
+    return inFlight && (now - new Date(p.created_at).getTime() > BICTORYS_STALE_MS
+      || (p.failure_reason !== null && p.failure_reason !== 'settlement_pending'))
+  }
+  if (p.provider !== 'paytech') return false
   return (inFlight && now - new Date(p.created_at).getTime() > STALE_MS) || p.failure_reason !== null
 }
 
@@ -168,7 +184,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
   const { data: oldestInFlight } = await supabase
     .from('payments')
     .select('id, amount, currency, method, status, reference, provider, provider_mode, failure_reason, last_ipn_at, created_at, completed_at, profiles(full_name, email), courses(title), course_packs(title)')
-    .eq('provider', 'paytech')
+    .in('provider', RECONCILABLE)
     .in('status', ['pending', 'processing'])
     .order('created_at', { ascending: true })
     .limit(50)
@@ -246,15 +262,16 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
       <div role="note" className="rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-sm text-amber-900">
         <p className="font-semibold">Aucun paiement ne peut être marqué « payé » à la main</p>
         <p className="mt-1 text-amber-800">
-          Un paiement n&apos;est confirmé que lorsque PayTech le confirme, de serveur à serveur.
-          « Vérifier » interroge PayTech ; « Clôturer » enregistre, après vérification dans le
-          tableau de bord PayTech, qu&apos;un paiement n&apos;a pas abouti — cela n&apos;accorde rien
+          Un paiement n&apos;est confirmé que lorsque le prestataire de paiement (Bictorys, ou PayTech pour les
+          paiements plus anciens) le confirme, de serveur à serveur.
+          « Vérifier » interroge ce prestataire ; « Clôturer » enregistre, après vérification dans
+          son tableau de bord, qu&apos;un paiement n&apos;a pas abouti — cela n&apos;accorde rien
           et permet seulement à l&apos;apprenant de réessayer. Pour accorder un accès sans paiement,
           utilisez <span className="font-semibold">Admin → Accès</span>.
         </p>
       </div>
 
-      {(paytechProcessingAvailability().available || (openExceptions ?? 0) > 0) && (
+      {(paytechProcessingAvailability().available || bictorysProcessingAvailability().available || (openExceptions ?? 0) > 0) && (
         <SweepHealth lastSweep={lastSweep} now={Date.now()} alertRecipients={ownerEmails().length} />
       )}
 
@@ -280,7 +297,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {payments.map(p => {
-                const actionable = p.provider === 'paytech' && (p.status === 'pending' || p.status === 'processing')
+                const actionable = RECONCILABLE.includes(p.provider ?? '') && (p.status === 'pending' || p.status === 'processing')
                 return (
                   <tr key={p.id} className="align-top hover:bg-gray-50/60">
                     <td className="px-4 py-3">
@@ -292,7 +309,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                       {Number(p.amount).toLocaleString('fr-FR')} {p.currency}
                     </td>
                     <td className="px-4 py-3 text-xs text-gray-600">
-                      {p.provider === 'paytech' ? 'PayTech' : p.provider ?? (METHOD_LABEL[p.method] ?? p.method)}
+                      {PROVIDER_LABEL[p.provider ?? ''] ?? p.provider ?? (METHOD_LABEL[p.method] ?? p.method)}
                       {p.provider_mode === 'test' && (
                         <span className="ml-1 rounded bg-amber-100 px-1.5 py-0.5 font-semibold text-amber-700">TEST</span>
                       )}
@@ -322,7 +339,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                           <form action={verifyPaytechPayment}>
                             <input type="hidden" name="paymentId" value={p.id} />
                             <button type="submit" className="text-xs px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-700">
-                              Vérifier auprès de PayTech
+                              Vérifier auprès de {PROVIDER_LABEL[p.provider ?? ''] ?? 'son prestataire'}
                             </button>
                           </form>
                           <details>
@@ -334,7 +351,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                                 className="text-xs border rounded p-1" />
                               <label className="flex items-start gap-1.5 text-xs text-gray-600">
                                 <input type="checkbox" name="attest" value="yes" required />
-                                J&apos;ai vérifié dans le tableau de bord PayTech que ce paiement n&apos;a pas abouti.
+                                J&apos;ai vérifié dans le tableau de bord {PROVIDER_LABEL[p.provider ?? ''] ?? 'du prestataire'} que ce paiement n&apos;a pas abouti.
                               </label>
                               <button type="submit" className="text-xs px-2 py-1 rounded bg-gray-700 text-white hover:bg-gray-800">
                                 Clôturer

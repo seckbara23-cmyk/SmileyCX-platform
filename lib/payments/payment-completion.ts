@@ -247,11 +247,11 @@ export const IN_FLIGHT_STATUSES = ['pending', 'processing'] as const
  * The newest attempts a person closed as unpaid, whatever their age. Their close may be all
  * that stands between an old link and a payment nobody hears of, so the sweep keeps asking.
  */
-export async function attemptsClosedByAPerson(columns: string, limit: number) {
+export async function attemptsClosedByAPerson(columns: string, limit: number, providers: readonly string[] = ['paytech']) {
   return createAdminClient()
     .from('payments')
     .select(columns)
-    .eq('provider', 'paytech')
+    .in('provider', [...providers])
     .eq('status', 'expired')
     .eq('failure_reason', 'manual_reconciliation_unpaid')
     .not('provider_token', 'is', null)
@@ -261,7 +261,7 @@ export async function attemptsClosedByAPerson(columns: string, limit: number) {
 
 /**
  * Move an OPENED payment to a terminal non-paid state, because the provider
- * reliably said it failed or was cancelled.
+ * reliably said it failed, was cancelled, or can no longer be paid.
  *
  * Compare-and-set on `status IN (pending, processing)`: a completed, refunded
  * or already-closed payment is never touched, so an out-of-order cancellation
@@ -270,7 +270,7 @@ export async function attemptsClosedByAPerson(columns: string, limit: number) {
  */
 export async function recordTerminalFailure(opts: {
   providerToken: string
-  status: 'cancelled' | 'failed'
+  status: 'cancelled' | 'failed' | 'expired'
   failureReason: string
 }): Promise<{ changed: boolean }> {
   if (!(await paymentDatabaseAuthority()).allowed) return { changed: false }
@@ -334,6 +334,8 @@ export async function closeUnopenedAttempt(opts: {
  */
 export async function closeAttemptAfterManualReconciliation(opts: {
   paymentId: string
+  /** CX-BICTORYS-02: the provider the row belongs to. Only that provider's own close closes it. */
+  provider?: string
 }): Promise<{ changed: boolean }> {
   if (!(await paymentDatabaseAuthority()).allowed) return { changed: false }
 
@@ -341,7 +343,7 @@ export async function closeAttemptAfterManualReconciliation(opts: {
     .from('payments')
     .update({ status: 'expired', failure_reason: 'manual_reconciliation_unpaid' })
     .eq('id', opts.paymentId)
-    .eq('provider', 'paytech')
+    .eq('provider', opts.provider ?? 'paytech')
     .in('status', [...IN_FLIGHT_STATUSES])
     .select('id')
 

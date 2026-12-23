@@ -43,11 +43,12 @@
  * interleave at STATEMENT granularity).
  */
 import { tickedCheckoutConsent } from '@/lib/legal/checkout-consent'
-import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterAll, afterEach, vi } from 'vitest'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PGlite, types } from '@electric-sql/pglite'
+import { SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
 
 const ROOT = process.cwd()
 
@@ -718,6 +719,12 @@ const reviewedForm = (e: { id: string; evidence_version?: number; evidence_finge
   ...(e.evidence_version === undefined ? {} : { evidenceVersion: String(e.evidence_version) }),
   evidenceCount: String(e.evidence_fingerprints.length + (e.provider_answers?.length ?? 0) + Math.max((e.provider_amounts?.length ?? 0) - 1, 0) + (e.evidence_overflow_at ? 1 : 0)),
 })
+
+// The engine runs inside this process and its queries resolve without ever reaching the event
+// loop. A slow machine then goes a minute without answering vitest, which gives the file up as
+// lost. One turn of the loop after every test keeps it reachable.
+const nextTurn = setImmediate
+afterEach(() => new Promise<void>(done => { nextTurn(done) }))
 
 // ── lifecycle ──────────────────────────────────────────────────────────────
 /** A fresh engine: schema, Supabase default ACLs, migrations 063, 064 and 065 WHOLE. */
@@ -4368,6 +4375,17 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       expect(await needsHuman()).toBe(1)
     })
   })
+})
+
+// Its own engine: one PGlite instance runs out of memory near 750 tests and fails at shutdown.
+describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine (continued)', () => {
+  beforeAll(bootEngine, 120_000)
+
+  afterAll(async () => { await db?.close() })
+
+  beforeEach(resetWorld)
+
+  // ═══ migration 063 itself ═══════════════════════════════════════════════
 
   describe('XP-PAYTECH-06B — a provider repeating itself cannot keep blocking a learner', () => {
     const reviewed = reviewedForm
@@ -7753,7 +7771,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       H.contract = null
       P.statusCalls = []
       const { body } = await sweep()
-      expect(body.completedChecked).toBeUndefined()
+      expect(body.completedChecked ?? 0).toBe(0)
       expect(P.statusCalls).toEqual([])
     })
 
@@ -8362,7 +8380,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       H.contract = null
       const { token } = await closedAttempt('expired')
       const res = await sweep()
-      expect(res.body.closedChecked).toBeUndefined()
+      expect(res.body.closedChecked ?? 0).toBe(0)
       expect(P.statusCalls).toEqual([])
       expect(await exceptionFor(token)).toBeNull()
     })
@@ -10279,11 +10297,11 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
         expect((await asSuper(`select count(*)::int as n from public.payments where user_id = $1`, [L1]))[0].n).toBe(0)
       })
 
-      it('a course order records CGU 1.0 and CGV 1.0, the two requests, and the SERVER time of acceptance', async () => {
+      it('a course order records the CGU and CGV versions on offer, the two requests, and the SERVER time of acceptance', async () => {
         const token = await startAndToken(user(L1), ids['C1-F1'])
         const { legal, recent } = await legalOf(token)
         expect(legal).toEqual({
-          cgu: '1.0', cgv: '1.0', acceptedAt: expect.any(String),
+          cgu: TERMS_VERSION, cgv: SALES_TERMS_VERSION, acceptedAt: expect.any(String),
           immediateAccessRequested: true, adultOrGuardianCertified: true,
         })
         expect(recent).toBe(true)
@@ -10292,7 +10310,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       it('a pack order records them too, beside the pack it bought', async () => {
         const token = await packToken(user(L1), 'PACK-MANAGER')
         const { legal } = await legalOf(token)
-        expect(legal).toMatchObject({ cgu: '1.0', cgv: '1.0', immediateAccessRequested: true, adultOrGuardianCertified: true })
+        expect(legal).toMatchObject({ cgu: TERMS_VERSION, cgv: SALES_TERMS_VERSION, immediateAccessRequested: true, adultOrGuardianCertified: true })
         const row = await rowFor(token)
         expect((await asSuper(`select metadata -> 'pack' ->> 'code' as code from public.payments where id = $1`, [row.id]))[0].code).toBe('PACK-MANAGER')
       })
@@ -10306,7 +10324,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
         const row = await rowFor(token)
         const title = (await asSuper(`select title from public.courses where id = $1`, [ids['C1-F1']]))[0].title
         expect(mail.to).toBe('l1@example.test')
-        expect(mail.data).toMatchObject({ productTitle: title, packCourses: [], reference: row.reference, acceptedTerms: 'CGU 1.0 et CGV 1.0' })
+        expect(mail.data).toMatchObject({ productTitle: title, packCourses: [], reference: row.reference, acceptedTerms: `CGU ${TERMS_VERSION} et CGV ${SALES_TERMS_VERSION}` })
         expect(String(mail.data.amount).replace(/\D/g, '')).toBe('9900')
         expect(mail.data.accessEndsOn).toMatch(/\d{4}$/)
         expect(String(mail.data.dashboardUrl)).toMatch(/\/dashboard$/)

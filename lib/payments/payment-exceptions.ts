@@ -477,6 +477,8 @@ export interface PaymentExceptionView {
     readonly amount: number
     readonly currency: string
     readonly providerMode: string | null
+    /** Which provider took it, so that a person is sent to the right dashboard. */
+    readonly provider?: string | null
   } | null
   readonly learner: { readonly name: string | null; readonly email: string | null } | null
   readonly courseTitle: string | null
@@ -521,7 +523,7 @@ export async function listPaymentExceptions(
 
   const { data: paymentData, error: paymentError } = await admin
     .from('payments')
-    .select('id, reference, status, amount, currency, provider_mode, user_id, course_id, pack_id')
+    .select('id, reference, status, amount, currency, provider, provider_mode, user_id, course_id, pack_id')
     .in('id', rows.map(r => String(r.payment_id)))
   if (paymentError) {
     log.error('could not read the payments behind the exception queue')
@@ -612,6 +614,7 @@ export async function listPaymentExceptions(
         amount: Number(p.amount),
         currency: String(p.currency),
         providerMode: text(p.provider_mode),
+        provider: text(p.provider),
       },
       learner: profile && { name: text(profile.full_name), email: text(profile.email) },
       courseTitle: courseId ? titleOf.get(courseId) ?? null : packTitle,

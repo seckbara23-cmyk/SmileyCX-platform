@@ -54,7 +54,8 @@ const S = {
   owned: new Set<string>(),
   available: true,
 }
-const startPaytechPackCheckout = vi.fn(async () => ({ error: 'stub' }))
+// CX-BICTORYS-02: the panel's button now calls the Bictorys action (same argument shape).
+const startPackCheckout = vi.fn(async () => ({ error: 'stub' }))
 
 vi.mock('@/lib/commerce/packs', async (orig) => {
   const real = await orig<typeof import('@/lib/commerce/packs')>()
@@ -93,10 +94,11 @@ vi.mock('@/lib/supabase/admin', () => ({
 vi.mock('@/lib/auth/course-access', () => ({
   resolveCourseAccessById: async (id: string) => (S.owned.has(id) ? { allowed: true } : { allowed: false, reason: 'not_entitled' }),
 }))
-vi.mock('@/lib/payments/providers', () => ({ paytechCheckoutAvailability: () => ({ available: S.available }), paytechCheckoutAvailabilityFor: () => ({ available: S.available }) }))
-vi.mock('@/app/actions/paytech-checkout', () => ({
-  startPaytechCheckout: vi.fn(),
-  startPaytechPackCheckout: (...a: unknown[]) => startPaytechPackCheckout(...(a as [])),
+// CX-BICTORYS-02: the pages ask the Bictorys checkout availability (the provider of new payments).
+vi.mock('@/lib/payments/providers', () => ({ bictorysCheckoutAvailability: () => ({ available: S.available }), bictorysCheckoutAvailabilityFor: () => ({ available: S.available }) }))
+vi.mock('@/app/actions/bictorys-checkout', () => ({
+  startCheckout: vi.fn(),
+  startPackCheckout: (...a: unknown[]) => startPackCheckout(...(a as [])),
 }))
 vi.mock('next/navigation', () => ({
   redirect: (to: string) => { throw new Error(`NEXT_REDIRECT:${to}`) },
@@ -113,7 +115,7 @@ beforeEach(() => {
   S.user = null
   S.owned = new Set()
   S.available = true
-  startPaytechPackCheckout.mockClear()
+  startPackCheckout.mockClear()
 })
 afterEach(() => cleanup())
 
@@ -151,7 +153,8 @@ describe('XP-LAUNCH-FINAL-08 · the three commercial offers (V4 §17)', () => {
 
   it('pack prices and contents come from the database: nothing in the code hardcodes them', () => {
     for (const f of ['components/catalogue/CommercialOffers.tsx', 'app/(public)/packs/[code]/page.tsx',
-                     'app/(platform)/checkout/PackCheckout.tsx', 'lib/commerce/packs.ts', 'app/actions/paytech-checkout.ts']) {
+                     'app/(platform)/checkout/PackCheckout.tsx', 'lib/commerce/packs.ts', 'app/actions/paytech-checkout.ts',
+                     'app/actions/bictorys-checkout.ts']) {  // CX-BICTORYS-02: the action that now opens new payments
       expect(code(f), f).not.toMatch(/37[\s.]?900|38[\s.]?000|44[\s.]?600/)
     }
     const m065 = read('supabase/migrations/065_commercial_offers.sql')
@@ -230,18 +233,18 @@ describe('XP-LAUNCH-FINAL-08 · buying a pack', () => {
     const owned = [{ id: COURSES['C1-F1'].id, title: COURSES['C1-F1'].title }]
     render(<PackCheckoutPanel packCode="PACK-CONSEILLER" ownedCourses={owned} />)
     expect(screen.getByText(/ni remboursée ni/)).toBeTruthy()
-    const button = screen.getByRole('button', { name: /Payer avec PayTech/ }) as HTMLButtonElement
+    const button = screen.getByRole('button', { name: /Payer en ligne/ }) as HTMLButtonElement
     expect(button.disabled).toBe(true)
     fireEvent.click(button)
-    expect(startPaytechPackCheckout).not.toHaveBeenCalled()
+    expect(startPackCheckout).not.toHaveBeenCalled()
     fireEvent.click(screen.getByRole('checkbox', { name: /J’ai compris/ }))
     // XP-LAUNCH-FINAL-11: the three boxes of CGV art. 4 still hold the button.
     expect(button.disabled).toBe(true)
     tickConsents()
     expect(button.disabled).toBe(false)
     fireEvent.click(button)
-    await waitFor(() => expect(startPaytechPackCheckout).toHaveBeenCalledTimes(1))
-    expect(startPaytechPackCheckout.mock.calls[0]).toEqual([{
+    await waitFor(() => expect(startPackCheckout).toHaveBeenCalledTimes(1))
+    expect(startPackCheckout.mock.calls[0]).toEqual([{
       packCode: 'PACK-CONSEILLER', acknowledgedCourseIds: [COURSES['C1-F1'].id], consent: tickedCheckoutConsent(),
     }])
   })
@@ -252,16 +255,19 @@ describe('XP-LAUNCH-FINAL-08 · buying a pack', () => {
     expect(screen.queryByRole('checkbox', { name: /J’ai compris/ })).toBeNull()
     // XP-LAUNCH-FINAL-11: only the three boxes of CGV art. 4 remain, and they hold the button.
     expect(screen.getAllByRole('checkbox')).toHaveLength(3)
-    expect((screen.getByRole('button', { name: /Payer avec PayTech/ }) as HTMLButtonElement).disabled).toBe(true)
+    expect((screen.getByRole('button', { name: /Payer en ligne/ }) as HTMLButtonElement).disabled).toBe(true)
     tickConsents()
-    fireEvent.click(screen.getByRole('button', { name: /Payer avec PayTech/ }))
-    await waitFor(() => expect(startPaytechPackCheckout).toHaveBeenCalledTimes(1))
-    expect(startPaytechPackCheckout.mock.calls[0]).toEqual([{ packCode: 'PACK-MANAGER', acknowledgedCourseIds: [], consent: tickedCheckoutConsent() }])
+    fireEvent.click(screen.getByRole('button', { name: /Payer en ligne/ }))
+    await waitFor(() => expect(startPackCheckout).toHaveBeenCalledTimes(1))
+    expect(startPackCheckout.mock.calls[0]).toEqual([{ packCode: 'PACK-MANAGER', acknowledgedCourseIds: [], consent: tickedCheckoutConsent() }])
   })
 
   it('the payment button itself still renders no input: the box lives in the panel (safeguard 7)', () => {
     expect(read('components/payment/PaytechCheckoutButton.tsx')).not.toMatch(/<input|<Input/)
     expect(code('components/payment/PaytechCheckoutButton.tsx')).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
+    // CX-BICTORYS-02: the button the panels render now; same rule.
+    expect(read('components/payment/CheckoutButton.tsx')).not.toMatch(/<input|<Input/)
+    expect(code('components/payment/CheckoutButton.tsx')).toMatch(/startCheckout\(\{ courseId: courseId \?\? '', consent \}\)/)
   })
 })
 

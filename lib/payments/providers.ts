@@ -1,11 +1,15 @@
 import 'server-only'
 import { paytechConfigError } from '@/lib/payments/paytech-config'
 import { paydunyaConfigError } from '@/lib/payments/paydunya-config'
+import { bictorysConfigError } from '@/lib/payments/bictorys/config'
 import type { EnvLike } from '@/lib/payments/paytech-config'
 import {
   AUDIENCE_ENV,
   PILOT_USERS_ENV,
+  BICTORYS_AUDIENCE_ENV,
+  BICTORYS_PILOT_USERS_ENV,
   audienceAdmits,
+  bictorysCheckoutAudienceConfig,
   checkoutAudienceConfig,
 } from '@/lib/payments/checkout-audience'
 
@@ -58,7 +62,10 @@ export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number]
 
 /** Every provider-selection variable this application recognises. */
 export function providerFlagNames(): string[] {
-  return ['PAYTECH_CHECKOUT_ENABLED', 'PAYTECH_ALLOW_PRODUCTION', AUDIENCE_ENV, PILOT_USERS_ENV]
+  return [
+    'PAYTECH_CHECKOUT_ENABLED', 'PAYTECH_ALLOW_PRODUCTION', AUDIENCE_ENV, PILOT_USERS_ENV,
+    'BICTORYS_CHECKOUT_ENABLED', 'BICTORYS_ALLOW_PRODUCTION', BICTORYS_AUDIENCE_ENV, BICTORYS_PILOT_USERS_ENV,
+  ]
 }
 
 /** Exactly 'true', trimmed. Nothing else enables anything. */
@@ -186,4 +193,69 @@ export function describeProviders(env: EnvLike = process.env): Record<
     paytech:           paytechCheckoutAvailability(env),
     paytechProcessing: paytechProcessingAvailability(env),
   }
+}
+
+// ── Bictorys — CX-BICTORYS-02 ───────────────────────────────────────────────
+//
+// The sole provider for NEW payments. The same split as PayTech: PROCESSING
+// (settling payments that already exist: webhook, sweep, admin) never depends
+// on the CHECKOUT switch, so closing sales never strands a payment in flight.
+
+/** Why BICTORYS_MODE does not belong to this environment, or null when it does. */
+export function bictorysModeEnvironmentError(env: EnvLike = process.env): string | null {
+  const mode = (env.BICTORYS_MODE ?? '').trim()
+  if (isProductionDeployment(env)) {
+    return mode === 'live' ? null : "this is production and BICTORYS_MODE is not 'live'"
+  }
+  return mode === 'live' ? "BICTORYS_MODE='live' is refused outside production" : null
+}
+
+/** May this deployment confirm and record Bictorys payments that already exist? */
+export function bictorysProcessingAvailability(env: EnvLike = process.env): ProviderAvailability {
+  if (bictorysConfigError(env) !== null) {
+    return { available: false, blockedBy: 'Bictorys credentials do not resolve' }
+  }
+  const modeError = bictorysModeEnvironmentError(env)
+  if (modeError !== null) return { available: false, blockedBy: modeError }
+  return OK
+}
+
+/** May this deployment open NEW Bictorys checkouts? */
+export function bictorysCheckoutAvailability(env: EnvLike = process.env): ProviderAvailability {
+  if (!isTrue(env, 'BICTORYS_CHECKOUT_ENABLED')) {
+    return { available: false, blockedBy: "BICTORYS_CHECKOUT_ENABLED is not 'true'" }
+  }
+  const processing = bictorysProcessingAvailability(env)
+  if (!processing.available) return processing
+  if (isProductionDeployment(env) && !isTrue(env, 'BICTORYS_ALLOW_PRODUCTION')) {
+    return {
+      available: false,
+      blockedBy: "this is production and BICTORYS_ALLOW_PRODUCTION is not 'true'",
+    }
+  }
+  const audience = bictorysCheckoutAudienceConfig(env)
+  if (audience.error !== null) return { available: false, blockedBy: audience.error }
+  return OK
+}
+
+/**
+ * May THIS user open a Bictorys checkout? The deployment must allow it, and the
+ * audience must admit the session user. An unlisted pilot user is told checkout
+ * is unavailable, exactly as when it is closed: the list is never revealed.
+ */
+export function bictorysCheckoutAvailabilityFor(
+  userId: string | null,
+  env: EnvLike = process.env,
+): ProviderAvailability {
+  const deployment = bictorysCheckoutAvailability(env)
+  if (!deployment.available) return deployment
+  if (!audienceAdmits(bictorysCheckoutAudienceConfig(env), userId)) {
+    return {
+      available: false,
+      blockedBy: userId === null
+        ? 'pilot checkout: no signed-in user'
+        : 'pilot checkout: this user is not on the pilot list',
+    }
+  }
+  return OK
 }

@@ -8,6 +8,6 @@
   },
   "ignoreCommand": "[ \"$VERCEL_GIT_COMMIT_REF\" = \"feat/xp-launch-final-18-uat-release\" ] || [ \"$VERCEL_GIT_COMMIT_REF\" = \"feat/xp-launch-final-11-legal-checkout\" ]",
   "crons": [
-    { "path": "/api/payments/paytech/reconcile", "schedule": "0 5 * * *" }
+    { "path": "/api/payments/paytech/reconcile", "schedule": "7 * * * *" }
   ]
 }

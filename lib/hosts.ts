@@ -121,6 +121,14 @@ export const ADMIN_HOST_PUBLIC_PATHS = [
   // answers with counts only, and can complete only what PayTech confirms.
   // Named in full, like the IPN, so no sibling route is exposed by accident.
   '/api/payments/paytech/reconcile',
+  // ── CX-BICTORYS-02: the Bictorys payment notification ──
+  //
+  // Called by Bictorys, possibly through a *.vercel.app host. The route checks
+  // the X-Secret-Key header in constant time before reading anything (401
+  // otherwise), refuses with 503 unless Bictorys processing is configured, and
+  // grants nothing by itself: it re-reads the transaction from the Bictorys API
+  // and completes only through the single chokepoint. Named in full.
+  '/api/payments/bictorys/webhook',
 ]
 
 export function isAdminHostPublicPath(pathname: string): boolean {

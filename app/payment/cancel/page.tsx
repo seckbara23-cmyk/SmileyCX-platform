@@ -3,7 +3,7 @@ import Link from 'next/link'
 import { Info, CheckCircle2, RotateCcw } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { bictorysCheckoutAvailabilityFor } from '@/lib/payments/providers'
 import { inflightPaytechAttempts, type InflightPaytechAttempt } from '@/lib/payments/paytech-resume'
 
 /**
@@ -66,7 +66,7 @@ export default async function PaymentCancelPage() {
   // then the plain message, never a claim that there is nothing to resume.
   const inflight = await inflightPaytechAttempts(user.id)
   if (inflight && inflight.length > 0) {
-    return <Resume attempts={inflight} canResume={paytechCheckoutAvailabilityFor(user.id).available} />
+    return <Resume attempts={inflight} canResume={bictorysCheckoutAvailabilityFor(user.id).available} />
   }
 
   // Only to decide which honest message to show — never to change anything.
@@ -91,8 +91,11 @@ export default async function PaymentCancelPage() {
   return <Cancelled signedIn />
 }
 
-/** The learner left PayTech's page before paying. The attempt is still theirs to finish. */
+/** The learner left the payment page before paying. The attempt is still theirs to finish. */
 function Resume({ attempts, canResume }: { attempts: InflightPaytechAttempt[]; canResume: boolean }) {
+  // CX-BICTORYS-02: promise a resume only when one is actually offered below. A legacy PayTech
+  // attempt, or one with no stored page, is only ever verified, never resumed.
+  const anyResumable = canResume && attempts.some(a => a.resumable)
   return (
     <div className={SHELL}>
       <div className="cx-container">
@@ -100,10 +103,16 @@ function Resume({ attempts, canResume }: { attempts: InflightPaytechAttempt[]; c
           <RotateCcw className="w-14 h-14 text-primary mx-auto mb-4" aria-hidden="true" />
           <h1 className="text-2xl font-extrabold text-primary mb-3">Paiement interrompu</h1>
           <p className="text-cx-gray">
-            Vous avez quitté la page de paiement PayTech avant de régler.{' '}
-            <strong className="text-dark">Aucun paiement n&apos;a été confirmé pour l&apos;instant</strong>, et
-            votre session de paiement reste ouverte&nbsp;: vous pouvez la reprendre quand vous le souhaitez,
-            sans créer de nouvelle commande.
+            Vous avez quitté la page de paiement avant de régler.{' '}
+            <strong className="text-dark">Aucun paiement n&apos;a été confirmé pour l&apos;instant</strong>
+            {anyResumable ? (
+              <>
+                , et votre session de paiement reste ouverte une trentaine de minutes&nbsp;: vous pouvez la
+                reprendre sans créer de nouvelle commande.
+              </>
+            ) : (
+              <>. Nous vérifions l&apos;état de votre paiement avant toute nouvelle commande.</>
+            )}
           </p>
 
           <ul className="mt-6 flex flex-col gap-4 text-left">
@@ -189,7 +198,7 @@ function Cancelled({ signedIn }: { signedIn: boolean }) {
           <h1 className="text-2xl font-extrabold text-primary mb-3">Paiement annulé</h1>
           <p className="text-cx-gray">
             Votre paiement n&apos;a pas été finalisé. <strong className="text-dark">Aucun montant n&apos;est
-            débité tant que le paiement n&apos;est pas validé sur la page de PayTech.</strong> Si vous
+            débité tant que le paiement n&apos;est pas validé sur la page de paiement.</strong> Si vous
             l&apos;avez validé, votre accès s&apos;ouvrira dès sa confirmation. Vous pouvez reprendre
             votre inscription à tout moment depuis le catalogue.
           </p>

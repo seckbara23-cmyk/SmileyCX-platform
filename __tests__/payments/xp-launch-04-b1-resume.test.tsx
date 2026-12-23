@@ -38,6 +38,13 @@ const REFERENCE = 'SCX-RESUME-REF01'
 const PRICE = 45_000
 const API_KEY = 'pk_test_key_value'
 const API_SECRET = 'sk_test_secret_value'
+/**
+ * CX-BICTORYS-02: Bictorys opens every NEW payment, and only a Bictorys hosted page is
+ * ever offered again; a legacy PayTech attempt still in flight is listed but never
+ * resumed. The pages' resume UI is therefore exercised with a Bictorys attempt.
+ */
+const B_TOKEN = '6f1c2d3e-4a5b-4c6d-8e7f-0123456789ab'
+const B_STORED_URL = `https://checkout.test.bictorys.com/pay/${B_TOKEN}`
 
 // ── the database stand-in ───────────────────────────────────────────────────
 
@@ -165,13 +172,20 @@ function providerSays(name: 'running' | 'paid', patch: Record<string, unknown> =
   })
 }
 
-/** An attempt OPENED 14 hours ago: a token stored, a hosted page handed out, nothing heard since. */
+/** An attempt OPENED 10 minutes ago: a token stored, a hosted page handed out, nothing heard since. */
 const openedAttempt = (over: Record<string, unknown> = {}): Record<string, unknown> => ({
   id: 'pay-open', user_id: USER_ID, course_id: COURSE_ID, amount: PRICE, currency: 'XOF', reference: REFERENCE,
   status: 'processing', provider: 'paytech', provider_mode: 'test', provider_token: TOKEN,
-  created_at: new Date(Date.now() - 14 * 60 * 60 * 1000).toISOString(),
+  created_at: new Date(Date.now() - 10 * 60 * 1000).toISOString(),
   metadata: { provider: 'paytech', checkoutUrl: STORED_URL },
   courses: { slug: 'formation-test', title: 'Formation test PayTech' },
+  ...over,
+})
+
+/** CX-BICTORYS-02: the same attempt, opened with Bictorys — the only provider whose page is re-offered. */
+const openedBictorysAttempt = (over: Record<string, unknown> = {}): Record<string, unknown> => openedAttempt({
+  provider: 'bictorys', provider_token: B_TOKEN,
+  metadata: { provider: 'bictorys', checkoutUrl: B_STORED_URL },
   ...over,
 })
 
@@ -203,6 +217,16 @@ beforeEach(() => {
   vi.stubEnv('PAYTECH_TEST_API_KEY', API_KEY)
   vi.stubEnv('PAYTECH_TEST_API_SECRET', API_SECRET)
   vi.stubEnv('VERCEL_ENV', 'preview')
+  // CX-BICTORYS-02: the pages ask the Bictorys checkout availability (the PayTech action
+  // tests below still run on the PayTech configuration above).
+  vi.stubEnv('BICTORYS_CHECKOUT_ENABLED', 'true')
+  vi.stubEnv('BICTORYS_CHECKOUT_AUDIENCE', 'public')
+  vi.stubEnv('BICTORYS_PILOT_USER_IDS', '')
+  vi.stubEnv('BICTORYS_MODE', 'test')
+  vi.stubEnv('BICTORYS_TEST_PUBLIC_KEY', 'pk_test_bictorys_fixture')
+  vi.stubEnv('BICTORYS_TEST_SECRET_KEY', 'sk_test_bictorys_fixture')
+  vi.stubEnv('BICTORYS_TEST_WEBHOOK_SECRET', 'whsec_test_bictorys_fixture_0123')
+  vi.stubEnv('BICTORYS_PAYMENT_METHODS', '')
   vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('unexpected provider call') }))
 })
 
@@ -210,52 +234,78 @@ beforeEach(() => {
 describe('XP-LAUNCH-04 · B1 — the read-only resume lookup', () => {
   it("lists the signed-in learner's OPENED attempts in flight, and nobody else's", async () => {
     db.inflight = [
-      openedAttempt(),
-      openedAttempt({ id: 'pay-other-user', user_id: OTHER_USER }),
-      openedAttempt({ id: 'pay-unopened', provider_token: null }),   // never opened: no page exists
-      openedAttempt({ id: 'pay-closed', status: 'cancelled' }),
-      openedAttempt({ id: 'pay-done', status: 'completed' }),
-      openedAttempt({ id: 'pay-paydunya', provider: 'paydunya' }),
+      openedBictorysAttempt(),
+      // CX-BICTORYS-02: a legacy PayTech attempt still in flight is listed, never resumed.
+      openedAttempt({ id: 'pay-legacy', reference: 'SCX-RESUME-LEGACY' }),
+      openedBictorysAttempt({ id: 'pay-other-user', user_id: OTHER_USER }),
+      openedBictorysAttempt({ id: 'pay-unopened', provider_token: null }),   // never opened: no page exists
+      openedBictorysAttempt({ id: 'pay-closed', status: 'cancelled' }),
+      openedBictorysAttempt({ id: 'pay-done', status: 'completed' }),
+      openedBictorysAttempt({ id: 'pay-paydunya', provider: 'paydunya' }),
     ]
     const { inflightPaytechAttempts } = await import('@/lib/payments/paytech-resume')
     const list = await inflightPaytechAttempts(USER_ID)
-    expect(list?.map(a => a.paymentId)).toEqual(['pay-open'])
+    expect(list?.map(a => a.paymentId)).toEqual(['pay-open', 'pay-legacy'])
     expect(list?.[0]).toMatchObject({
       courseId: COURSE_ID, courseSlug: 'formation-test', courseTitle: 'Formation test PayTech',
       reference: REFERENCE, resumable: true,
     })
+    expect(list?.[1]).toMatchObject({ reference: 'SCX-RESUME-LEGACY', resumable: false })
     // The scope is in the statement itself, not applied afterwards.
     const q = db.reads.find(r => r.table === 'payments')!
     expect(q.filters).toContainEqual({ m: 'eq', args: ['user_id', USER_ID] })
-    expect(q.filters).toContainEqual({ m: 'eq', args: ['provider', 'paytech'] })
+    // CX-BICTORYS-02: Bictorys attempts and legacy PayTech ones — no other provider.
+    expect(q.filters).toContainEqual({ m: 'in', args: ['provider', ['bictorys', 'paytech']] })
     expect(q.filters).toContainEqual({ m: 'in', args: ['status', ['pending', 'processing']] })
     expect(q.filters).toContainEqual({ m: 'not', args: ['provider_token', 'is', null] })
   })
 
   it('says only WHETHER a hosted page is stored — never the URL, never the token', async () => {
-    db.inflight = [openedAttempt()]
+    db.inflight = [openedBictorysAttempt(), openedAttempt({ id: 'pay-legacy' })]
     const { inflightPaytechAttempts } = await import('@/lib/payments/paytech-resume')
     const json = JSON.stringify(await inflightPaytechAttempts(USER_ID))
     expect(json).toContain('"resumable":true')
+    expect(json).not.toContain(B_TOKEN)
+    expect(json).not.toContain('bictorys.com')
     expect(json).not.toContain(TOKEN)
     expect(json).not.toContain('paytech.sn')
     expect(json).not.toContain('checkoutUrl')
+  })
+
+  it('an expired hosted page is not resumable', async () => {
+    const { inflightPaytechAttempts } = await import('@/lib/payments/paytech-resume')
+    db.inflight = [openedBictorysAttempt({ created_at: new Date(Date.now() - 31 * 60 * 1000).toISOString() })]
+    expect((await inflightPaytechAttempts(USER_ID))?.[0]).toMatchObject({ reference: REFERENCE, resumable: false })
   })
 
   it('a missing or foreign stored URL is not resumable', async () => {
     const { inflightPaytechAttempts } = await import('@/lib/payments/paytech-resume')
     for (const metadata of [
       null,
-      { provider: 'paytech' },
-      { provider: 'paytech', checkoutUrl: 'https://evil.test/x' },
-      { provider: 'paytech', checkoutUrl: 'https://paytech.sn.evil.test/x' },
-      { provider: 'paytech', checkoutUrl: 'http://paytech.sn/x' },
+      { provider: 'bictorys' },
+      { provider: 'bictorys', checkoutUrl: 'https://evil.test/x' },
+      { provider: 'bictorys', checkoutUrl: 'https://bictorys.com.evil.test/x' },
+      { provider: 'bictorys', checkoutUrl: 'http://checkout.test.bictorys.com/x' },
+      { provider: 'bictorys', checkoutUrl: STORED_URL },   // another provider's page
+    ]) {
+      db.inflight = [openedBictorysAttempt({ metadata })]
+      const list = await inflightPaytechAttempts(USER_ID)
+      expect(list, JSON.stringify(metadata)).toHaveLength(1)
+      expect(list?.[0].resumable, JSON.stringify(metadata)).toBe(false)
+    }
+    // CX-BICTORYS-02: a legacy PayTech attempt is never re-offered, whatever it stores.
+    for (const metadata of [
+      { provider: 'paytech', checkoutUrl: STORED_URL },
+      { provider: 'paytech', checkoutUrl: B_STORED_URL },
     ]) {
       db.inflight = [openedAttempt({ metadata })]
       const list = await inflightPaytechAttempts(USER_ID)
       expect(list, JSON.stringify(metadata)).toHaveLength(1)
       expect(list?.[0].resumable, JSON.stringify(metadata)).toBe(false)
     }
+    // ...and the valid Bictorys page is, so the checks above are not vacuous.
+    db.inflight = [openedBictorysAttempt()]
+    expect((await inflightPaytechAttempts(USER_ID))?.[0].resumable).toBe(true)
   })
 
   it('scopes to one course on request, and answers null — not "none" — when the read fails', async () => {
@@ -273,6 +323,8 @@ describe('XP-LAUNCH-04 · B1 — the read-only resume lookup', () => {
     const c = code('lib/payments/paytech-resume.ts')
     expect(c).not.toMatch(/\.insert\(|\.update\(|\.upsert\(|\.delete\(|\.rpc\(/)
     expect(c).not.toMatch(/startPaytechCheckout|requestPayment|confirmPaymentStatus|complete_payment|fetch\(/)
+    // CX-BICTORYS-02: nor the Bictorys action, transport or reconciliation.
+    expect(c).not.toMatch(/startCheckout|startPackCheckout|createHostedCharge|confirmBictorysStatus|reconcile[A-Z]\w*\(/)
   })
 })
 
@@ -397,16 +449,19 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
   }
 
   it("CANCELLED PAGE: an attempt in flight → « Reprendre le paiement » to that course's checkout, with the reference", async () => {
-    db.inflight = [openedAttempt()]
+    db.inflight = [openedBictorysAttempt()]
     const html = await renderCancelPage()
     expect(html).toContain('Reprendre le paiement')
     expect(html).toContain(`href="/checkout?course=${COURSE_ID}"`)
     expect(html).toContain('Formation test PayTech')
     expect(html).toContain(REFERENCE)
     expect(html).toMatch(/Aucun paiement n(&#x27;|’|')a été confirmé/)
+    // CX-BICTORYS-02: the page no longer names the provider.
+    expect(html).toContain('Vous avez quitté la page de paiement avant de régler.')
+    expect(html).not.toContain('page de paiement PayTech')
     // The hosted page and the token stay on the server.
-    expect(html).not.toContain('paytech.sn')
-    expect(html).not.toContain(TOKEN)
+    expect(html).not.toContain('bictorys.com')
+    expect(html).not.toContain(B_TOKEN)
     // Arriving here changes nothing: no write, no RPC, no provider call.
     expect(db.writes).toEqual([])
     expect(db.rpcCalls).toEqual([])
@@ -414,7 +469,7 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
   })
 
   it('every attempt in flight is listed, each to its own course', async () => {
-    db.inflight = [openedAttempt(), openedAttempt({ id: 'pay-c2', course_id: OTHER_COURSE, reference: 'SCX-RESUME-REF02', courses: { slug: 'c2', title: 'Deuxième formation' } })]
+    db.inflight = [openedBictorysAttempt(), openedBictorysAttempt({ id: 'pay-c2', course_id: OTHER_COURSE, reference: 'SCX-RESUME-REF02', courses: { slug: 'c2', title: 'Deuxième formation' } })]
     const html = await renderCancelPage()
     expect(html).toContain(`href="/checkout?course=${COURSE_ID}"`)
     expect(html).toContain(`href="/checkout?course=${OTHER_COURSE}"`)
@@ -423,7 +478,7 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
   })
 
   it('an attempt without a stored page gets the verification message, not a resume link', async () => {
-    db.inflight = [openedAttempt({ metadata: { provider: 'paytech' } })]
+    db.inflight = [openedBictorysAttempt({ metadata: { provider: 'bictorys' } })]
     const html = await renderCancelPage()
     expect(html).not.toContain('Reprendre le paiement')
     expect(html).toContain('en cours de vérification')
@@ -431,9 +486,21 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
     expect(html).toContain('href="/contact"')
   })
 
-  it('no resume link where this deployment takes no payments — the action would refuse it', async () => {
-    vi.stubEnv('PAYTECH_CHECKOUT_ENABLED', '')
+  it('CX-BICTORYS-02: a legacy PayTech attempt in flight is listed with the verification message, never a resume link', async () => {
     db.inflight = [openedAttempt()]
+    const html = await renderCancelPage()
+    expect(html).not.toContain('Reprendre le paiement')
+    expect(html).toContain('en cours de vérification')
+    expect(html).toContain(REFERENCE)
+    expect(html).not.toContain('paytech.sn')
+    expect(html).not.toContain(TOKEN)
+    expect(db.writes).toEqual([])
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('no resume link where this deployment takes no payments — the action would refuse it', async () => {
+    vi.stubEnv('BICTORYS_CHECKOUT_ENABLED', '')   // CX-BICTORYS-02: the switch the action now asks
+    db.inflight = [openedBictorysAttempt()]
     const html = await renderCancelPage()
     expect(html).not.toContain('Reprendre le paiement')
     expect(html).toContain(REFERENCE)
@@ -459,7 +526,7 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
 
   it('UNAUTHORIZED: signed out → the plain page with a sign-in link, and no payment is read at all', async () => {
     db.user = null
-    db.inflight = [openedAttempt()]
+    db.inflight = [openedBictorysAttempt()]
     const html = await renderCancelPage()
     expect(html).not.toContain('Reprendre le paiement')
     expect(html).not.toContain(REFERENCE)
@@ -469,7 +536,7 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
 
   it('a failed read falls back to the plain page rather than claiming there is nothing to resume', async () => {
     db.readFails = true
-    db.inflight = [openedAttempt()]
+    db.inflight = [openedBictorysAttempt()]
     const html = await renderCancelPage()
     expect(html).toContain('Paiement annulé')
     expect(html).not.toContain('Reprendre le paiement')
@@ -480,6 +547,7 @@ describe('XP-LAUNCH-04 · B1 — the cancel page offers to resume, and still wri
     const c = code('app/payment/cancel/page.tsx')
     expect(c).not.toMatch(/\.insert\(|\.update\(|\.upsert\(|\.delete\(|\.rpc\(/)
     expect(c).not.toMatch(/searchParams|startPaytechCheckout|requestPayment|confirmPaymentStatus/)
+    expect(c).not.toMatch(/startCheckout|createHostedCharge|confirmBictorysStatus/)  // CX-BICTORYS-02
     expect(c).toMatch(/inflightPaytechAttempts\(user\.id\)/)
     expect(c).toMatch(/\/checkout\?course=\$\{encodeURIComponent\(attempt\.courseId\)\}/)
   })
@@ -493,41 +561,52 @@ describe('XP-LAUNCH-04 · B1 — the checkout page tells a resume from a new pur
   }
 
   it('RESUMED: an attempt in flight → « Reprise de votre paiement en cours », the reference, a resume button', async () => {
-    db.inflight = [openedAttempt()]
+    db.inflight = [openedBictorysAttempt()]
     const html = await renderCheckoutPage()
     expect(html).toContain('Reprendre votre paiement')
     expect(html).toContain('Reprise de votre paiement en cours')
     expect(html).toMatch(/aucune nouvelle commande/i)
     expect(html).toContain(REFERENCE)
     expect(html).toContain('Reprendre le paiement')
-    expect(html).not.toContain('Payer avec PayTech')
-    expect(html).not.toContain('paytech.sn')
-    expect(html).not.toContain(TOKEN)
+    expect(html).not.toContain('Payer en ligne')
+    // CX-BICTORYS-02: the notice names no provider; the hosted page and the token stay on the server.
+    expect(html).toContain('notre prestataire de paiement')
+    expect(html).not.toContain('session de paiement PayTech')
+    expect(html).not.toContain(B_STORED_URL)
+    expect(html).not.toContain('bictorys.com')
+    expect(html).not.toContain(B_TOKEN)
     expect(db.writes).toEqual([])
     expect(fetch).not.toHaveBeenCalled()
   })
 
-  it('NEW: nothing in flight → « Finaliser votre inscription » and « Payer avec PayTech », no resume notice', async () => {
+  it('NEW: nothing in flight → « Finaliser votre inscription » and « Payer en ligne », no resume notice', async () => {
     const html = await renderCheckoutPage()
     expect(html).toContain('Finaliser votre inscription')
-    expect(html).toContain('Payer avec PayTech')
+    expect(html).toContain('Payer en ligne')
+    expect(html).not.toContain('Payer avec PayTech')
     expect(html).not.toContain('Reprise de votre paiement')
     expect(html).not.toContain('Reprendre le paiement')
   })
 
   it('PENDING WITHOUT A PAGE: the notice says a payment is being verified; the button offers to check it', async () => {
-    db.inflight = [openedAttempt({ metadata: { provider: 'paytech' } })]
-    const html = await renderCheckoutPage()
-    expect(html).toContain('en cours de vérification')
-    expect(html).toContain('Vérifier l’état de mon paiement')
-    expect(html).not.toContain('Reprendre le paiement')
-    expect(html).toContain(REFERENCE)
+    // CX-BICTORYS-02: a Bictorys attempt with no stored page, and a legacy PayTech
+    // attempt (never re-offered), read the same.
+    for (const row of [openedBictorysAttempt({ metadata: { provider: 'bictorys' } }), openedAttempt()]) {
+      db.inflight = [row]
+      const html = await renderCheckoutPage()
+      expect(html).toContain('en cours de vérification')
+      expect(html).toContain('Vérifier l’état de mon paiement')
+      expect(html).not.toContain('Reprendre le paiement')
+      expect(html).toContain(REFERENCE)
+      expect(html).not.toContain('paytech.sn')
+      expect(html).not.toContain(TOKEN)
+    }
   })
 
   it('an attempt on ANOTHER course is not this checkout’s resume', async () => {
-    db.inflight = [openedAttempt({ course_id: OTHER_COURSE })]
+    db.inflight = [openedBictorysAttempt({ course_id: OTHER_COURSE })]
     const html = await renderCheckoutPage()
-    expect(html).toContain('Payer avec PayTech')
+    expect(html).toContain('Payer en ligne')
     expect(html).not.toContain('Reprise de votre paiement')
   })
 
@@ -544,14 +623,23 @@ describe('XP-LAUNCH-04 · B1 — the checkout page tells a resume from a new pur
     const page = code('app/(platform)/checkout/page.tsx')
     expect(page).toMatch(/inflightPaytechAttempt\(user\.id, String\(course\.id\)\)/)
     // XP-LAUNCH-FINAL-11: the button now sits in the panel that holds the three boxes of CGV art. 4.
-    expect(page).toMatch(/<CourseCheckoutPanel courseId=\{String\(course\.id\)\} resume=/)
-    expect(page).not.toMatch(/startPaytechCheckout/)
+    expect(page).toMatch(/<CourseCheckoutPanel\s+courseId=\{String\(course\.id\)\}\s+resume=/)
+    expect(page).not.toMatch(/startPaytechCheckout|startCheckout/)
     const button = code('components/payment/PaytechCheckoutButton.tsx')
     expect(button).toMatch(/startPaytechCheckout\(\{ courseId, consent \}\)/)
     expect(button).toMatch(/result\.resumed === true/)
     expect(button).toMatch(/window\.location\.assign\(destination\)/)
     // The button renders no link and no field of its own: the server decides where to go.
     expect(button).not.toMatch(/<input|<Input|href=/)
+    // CX-BICTORYS-02: the panel renders the provider-neutral button, which calls the
+    // Bictorys action and obeys the same rules.
+    expect(code('components/payment/CourseCheckoutPanel.tsx'))
+      .toMatch(/<CheckoutButton courseId=\{courseId\} consent=\{consent\} blocked=\{consent === null\} resume=\{resume\}/)
+    const current = code('components/payment/CheckoutButton.tsx')
+    expect(current).toMatch(/startCheckout\(\{ courseId: courseId \?\? '', consent \}\)/)
+    expect(current).toMatch(/result\.resumed === true/)
+    expect(current).toMatch(/window\.location\.assign\(destination\)/)
+    expect(current).not.toMatch(/<input|<Input|href=/)
   })
 })
 
@@ -569,6 +657,26 @@ describe('XP-LAUNCH-04 · B1 — the button names what the server decided', () =
     expect(resume).toContain('session de paiement PayTech en cours')
     expect(resume).toMatch(/Aucune nouvelle commande/)
     expect(resume).not.toContain('Payer avec PayTech')
+
+    const checking = renderToStaticMarkup(<Button courseId={COURSE_ID} resume={{ resumable: false }} />)
+    expect(checking).toContain('Vérifier l’état de mon paiement')
+    expect(checking).toContain('en cours de vérification')
+    expect(checking).not.toContain('Reprendre le paiement')
+  })
+
+  it('CX-BICTORYS-02: the button the panels render reads « Payer en ligne » for a new purchase and « Reprendre le paiement » for a resume', async () => {
+    const { default: Button } = await import('@/components/payment/CheckoutButton')
+    const plain = renderToStaticMarkup(<Button courseId={COURSE_ID} />)
+    expect(plain).toContain('Payer en ligne')
+    expect(plain).toContain('redirigé vers')
+    expect(plain).not.toContain('Reprendre le paiement')
+    expect(plain).not.toContain('PayTech')
+
+    const resume = renderToStaticMarkup(<Button courseId={COURSE_ID} resume={{ resumable: true }} />)
+    expect(resume).toContain('Reprendre le paiement')
+    expect(resume).toContain('session de paiement en cours')
+    expect(resume).toMatch(/Aucune nouvelle commande/)
+    expect(resume).not.toContain('Payer en ligne')
 
     const checking = renderToStaticMarkup(<Button courseId={COURSE_ID} resume={{ resumable: false }} />)
     expect(checking).toContain('Vérifier l’état de mon paiement')

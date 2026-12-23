@@ -1,23 +1,29 @@
 import { NextResponse } from 'next/server'
 import { createHash, timingSafeEqual } from 'node:crypto'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { paytechProcessingAvailability } from '@/lib/payments/providers'
+import { bictorysProcessingAvailability, paytechProcessingAvailability } from '@/lib/payments/providers'
 import { paymentDatabaseAuthority } from '@/lib/payments/payment-database-guard'
 import { attemptsClosedByAPerson, closeUnopenedAttempt } from '@/lib/payments/payment-completion'
 import { escalateStaleWatching, recordSweepFinished, sendPendingExceptionAlerts } from '@/lib/payments/payment-exceptions'
 import { PAYTECH_SETTLEMENT_CONTRACT } from '@/lib/payments/paytech-settlement-contract'
+import { BICTORYS_SETTLEMENT_CONTRACT } from '@/lib/payments/bictorys/settlement-contract'
+import { reconcileStoredPayment } from '@/lib/payments/bictorys/reconcile'
 import {
   PAYTECH_PAYMENT_COLUMNS,
-  reconcilePaytechPayment,
   type PaytechPaymentRow,
 } from '@/lib/payments/paytech-reconcile'
 import { createLogger } from '@/lib/logger'
 import { checkCommercialIntegrity } from '@/lib/catalogue/commercial-integrity'
+import { DAILY_CHECK_LEASE_MS, SWEEP_LEASE_MS, takeLease } from '@/lib/payments/sweep-lease'
 
 /**
- * PayTech reconciliation sweep — XP-PAYTECH-04 (XP-PAYTECH-READY-01 P2).
+ * Payment reconciliation sweep — XP-PAYTECH-04 (XP-PAYTECH-READY-01 P2), for every
+ * provider since CX-BICTORYS-02. The path is historical.
  *
- * `GET /api/payments/paytech/reconcile`, called by Vercel Cron (`vercel.json`).
+ * `GET /api/payments/paytech/reconcile`, called by Vercel Cron every hour (`vercel.json`).
+ * Hourly because it is the only automatic recovery of a lost notification: Bictorys tries
+ * three times within about seven seconds, then never again. A payment whose notification
+ * was lost is settled at the first run after its first 15 minutes.
  *
  * Before this existed, a payment whose notification was lost, refused or
  * acknowledged before it could be resolved stayed `processing` forever with the
@@ -48,6 +54,9 @@ import { checkCommercialIntegrity } from '@/lib/catalogue/commercial-integrity'
  * first, once the caller is authenticated: they need no provider call, so neither a
  * slow provider nor missing PayTech credentials can starve them.
  *
+ * One run at a time (`sweep-lease.ts`): a run that finds another going, or a second
+ * delivery of the same run, does nothing and says so.
+ *
  * A finished run leaves a dated row in the audit log, and the admin page warns when
  * the last one is too old, because a sweep that has stopped cannot report itself.
  *
@@ -56,6 +65,8 @@ import { checkCommercialIntegrity } from '@/lib/catalogue/commercial-integrity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+/** Seconds. A run still going then is cut off, always before its lease expires. */
+export const maxDuration = 300
 
 const log = createLogger('api/payments/paytech/reconcile')
 
@@ -76,6 +87,11 @@ const ALERT_BUDGET_MS = 20_000
 const WATCHING_ESCALATES_AFTER_HOURS = 24
 /** Bounded work per run. The window moves at random among the oldest and newest, as it does for closed attempts. */
 const BATCH = 25
+/**
+ * CX-BICTORYS-02: the providers whose stored payments the sweep settles. Bictorys takes
+ * every new payment; PayTech's existing ones are still settled until it is retired.
+ */
+const SWEPT_PROVIDERS = ['paytech', 'bictorys'] as const
 const STALE_CANDIDATES = 200
 
 function digest(s: string): Buffer {
@@ -101,6 +117,17 @@ export async function GET(req: Request) {
   // admin page then warns of one overdue.
   const started = Date.now()
 
+  // Nothing is written on a database this deployment may not act on, the lease included.
+  if (!(await paymentDatabaseAuthority()).allowed) {
+    return NextResponse.json({ error: 'unavailable' }, { status: 503 })
+  }
+  const lease = await takeLease('payment-sweep', secret, SWEEP_LEASE_MS)
+  if (lease === 'held') {
+    log.warn('reconciliation sweep skipped: another run holds the lease')
+    return NextResponse.json({ ok: true, skipped: 1 })
+  }
+  if (lease === 'unavailable') return NextResponse.json({ error: 'retry' }, { status: 503 })
+
   // ── 0. what needs no provider call goes first ──
   // Each asks whether this deployment may act on this database, so neither writes
   // anything on one that may not.
@@ -114,12 +141,13 @@ export async function GET(req: Request) {
   if (escalated === null) counts.escalationFailed = 1
   if (Date.now() - started > ALERT_BUDGET_MS) counts.stoppedAtBudget = 1
 
-  const availability = paytechProcessingAvailability()
-  if (!availability.available) {
-    log.warn({ blockedBy: availability.blockedBy }, 'reconciliation sweep skipped: processing unavailable')
-    return NextResponse.json({ error: 'unavailable' }, { status: 503 })
-  }
-  if (!(await paymentDatabaseAuthority()).allowed) {
+  // Any provider able to process is enough: each row is then settled by its own provider,
+  // and a row whose provider cannot process here answers `unknown` and is left as it is.
+  const paytechAvailability = paytechProcessingAvailability()
+  const bictorysAvailability = bictorysProcessingAvailability()
+  if (!paytechAvailability.available && !bictorysAvailability.available) {
+    log.warn({ paytech: paytechAvailability.blockedBy, bictorys: bictorysAvailability.blockedBy },
+      'reconciliation sweep skipped: processing unavailable')
     return NextResponse.json({ error: 'unavailable' }, { status: 503 })
   }
 
@@ -130,7 +158,7 @@ export async function GET(req: Request) {
   const { data: unopened, error: unopenedError } = await admin
     .from('payments')
     .select('id')
-    .eq('provider', 'paytech')
+    .in('provider', [...SWEPT_PROVIDERS])
     .eq('status', 'pending')
     .is('provider_token', null)
     .lt('created_at', new Date(now - UNOPENED_AFTER_MS).toISOString())
@@ -150,7 +178,7 @@ export async function GET(req: Request) {
   const { data: stale, error: staleError } = await admin
     .from('payments')
     .select(PAYTECH_PAYMENT_COLUMNS)
-    .eq('provider', 'paytech')
+    .in('provider', [...SWEPT_PROVIDERS])
     .in('status', ['pending', 'processing'])
     .not('provider_token', 'is', null)
     .lt('created_at', new Date(now - STALE_AFTER_MS).toISOString())
@@ -161,7 +189,7 @@ export async function GET(req: Request) {
   const { data: recentStale, error: recentStaleError } = await admin
     .from('payments')
     .select(PAYTECH_PAYMENT_COLUMNS)
-    .eq('provider', 'paytech')
+    .in('provider', [...SWEPT_PROVIDERS])
     .in('status', ['pending', 'processing'])
     .not('provider_token', 'is', null)
     .lt('created_at', new Date(now - STALE_AFTER_MS).toISOString())
@@ -183,7 +211,7 @@ export async function GET(req: Request) {
       const { data: middle, error: middleError } = await admin
         .from('payments')
         .select(PAYTECH_PAYMENT_COLUMNS)
-        .eq('provider', 'paytech')
+        .in('provider', [...SWEPT_PROVIDERS])
         .in('status', ['pending', 'processing'])
         .not('provider_token', 'is', null)
         .lt('created_at', new Date(from + Math.random() * (to - from)).toISOString())
@@ -205,21 +233,26 @@ export async function GET(req: Request) {
       break
     }
     counts.checked += 1
-    const result = await reconcilePaytechPayment(row, { source: 'sweep' })
+    const result = await reconcileStoredPayment(row, { source: 'sweep' })
     counts[result.kind] = (counts[result.kind] ?? 0) + 1
   }
 
   // ── 3. closed attempts that may have been paid afterwards, and completed ones the
   // provider may have gone back on ──
-  // Skipped with no confirmed contract: the answer could only be `unknown`.
-  if (PAYTECH_SETTLEMENT_CONTRACT !== null) {
+  // Only for a provider whose contract is confirmed: without one the answer could only be
+  // `unknown`.
+  const recheckProviders = [
+    ...(PAYTECH_SETTLEMENT_CONTRACT !== null ? ['paytech'] : []),
+    ...(BICTORYS_SETTLEMENT_CONTRACT !== null ? ['bictorys'] : []),
+  ]
+  if (recheckProviders.length > 0) {
     const sinceSettled = async (statuses: readonly string[], counter: 'closedByAPersonChecked' | 'closedChecked' | 'completedChecked', recheck: boolean) => {
       const { data, error } = counter === 'closedByAPersonChecked'
-        ? await attemptsClosedByAPerson(PAYTECH_PAYMENT_COLUMNS, CLOSED_CANDIDATES)
+        ? await attemptsClosedByAPerson(PAYTECH_PAYMENT_COLUMNS, CLOSED_CANDIDATES, recheckProviders)
         : await admin
           .from('payments')
           .select(PAYTECH_PAYMENT_COLUMNS)
-          .eq('provider', 'paytech')
+          .in('provider', recheckProviders)
           .in('status', [...statuses])
           .not('provider_token', 'is', null)
           .gt('created_at', new Date(now - LATE_PAID_LOOKBACK_MS).toISOString())
@@ -243,7 +276,7 @@ export async function GET(req: Request) {
           break
         }
         counts[counter] += 1
-        const result = await reconcilePaytechPayment(row, { source: 'sweep', recheck })
+        const result = await reconcileStoredPayment(row, { source: 'sweep', recheck })
         if (result.kind === 'exception_unrecorded') {
           counts.exception_unrecorded = (counts.exception_unrecorded ?? 0) + 1
         }
@@ -259,10 +292,14 @@ export async function GET(req: Request) {
 
   // A run that left work undone is not a finished sweep. If that keeps happening, the page warns.
   if (!counts.stoppedAtBudget && !counts.escalationFailed && !counts.exception_unrecorded) await recordSweepFinished(counts)
-  log.info(counts, 'PayTech reconciliation sweep finished')
+  log.info(counts, 'payment reconciliation sweep finished')
 
   // XP-PAYTECH-P7: price changes and access-grant failures, read-only. Never throws and never
   // changes the sweep's own result, which is already recorded above. Counts only, like the sweep.
+  // Once a day: it reports a whole day's changes, so an hourly run would repeat each e-mail.
+  if ((await takeLease('commercial-integrity', secret, DAILY_CHECK_LEASE_MS)) !== 'acquired') {
+    return NextResponse.json({ ok: true, ...counts })
+  }
   const integrity = await checkCommercialIntegrity()
   return NextResponse.json({
     ok: true,

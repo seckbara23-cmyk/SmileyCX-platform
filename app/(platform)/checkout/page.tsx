@@ -3,7 +3,8 @@ import { redirect, notFound } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import CourseCheckoutPanel from '@/components/payment/CourseCheckoutPanel'
 import { formatPrice } from '@/lib/utils/cn'
-import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { bictorysCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { BICTORYS_METHOD_LABELS, confirmedPaymentMethods } from '@/lib/payments/bictorys/config'
 import { inflightPaytechAttempt } from '@/lib/payments/paytech-resume'
 import { resolveCourseAccessById } from '@/lib/auth/course-access'
 import PackCheckout from './PackCheckout'
@@ -189,7 +190,7 @@ export default async function CheckoutPage({ searchParams }: Props) {
   // the learner somewhere that works.
   // XP-PAYTECH-P2: for THIS signed-in user; an unlisted pilot user sees the same
   // « bientôt disponible » page as when checkout is closed.
-  if (!paytechCheckoutAvailabilityFor(user.id).available) {
+  if (!bictorysCheckoutAvailabilityFor(user.id).available) {
     const price    = Number(course.price)
     const currency = String(course.currency)
     const isFree   = course.is_free === true
@@ -265,15 +266,15 @@ export default async function CheckoutPage({ searchParams }: Props) {
                 <p className="mt-1 text-cx-gray">
                   {resume.resumable ? (
                     <>
-                      Votre session de paiement PayTech pour cette formation
+                      Votre session de paiement pour cette formation
                       {openedOn ? `, ouverte le ${openedOn},` : ''} est toujours active. Vous pouvez y
                       retourner pour la terminer&nbsp;: aucune nouvelle commande n&apos;est créée, et nous
-                      vérifions d&apos;abord auprès de PayTech si elle a déjà été réglée.
+                      vérifions d&apos;abord auprès de notre prestataire de paiement si elle a déjà été réglée.
                     </>
                   ) : (
                     <>
                       Un paiement{openedOn ? ` commencé le ${openedOn}` : ''} est en cours de vérification
-                      pour cette formation. Nous demandons son état à PayTech avant toute nouvelle commande.
+                      pour cette formation. Nous vérifions son état auprès de notre prestataire de paiement avant toute nouvelle commande.
                     </>
                   )}
                 </p>
@@ -282,7 +283,11 @@ export default async function CheckoutPage({ searchParams }: Props) {
                 </p>
               </div>
             )}
-            <CourseCheckoutPanel courseId={String(course.id)} resume={resume ? { resumable: resume.resumable } : null} />
+            <CourseCheckoutPanel
+              courseId={String(course.id)}
+              resume={resume ? { resumable: resume.resumable } : null}
+              methods={confirmedPaymentMethods().map(m => BICTORYS_METHOD_LABELS[m])}
+            />
           </div>
 
           {/* Order summary */}

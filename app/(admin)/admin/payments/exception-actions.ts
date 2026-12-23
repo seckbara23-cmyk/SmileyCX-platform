@@ -9,7 +9,7 @@
  *     system. It sends no request to anyone.
  *   * `recordExceptionAccess` records that an access grant exists. The grant is
  *     made in Admin > Accès under its own audit, and this refuses without one.
- *   * `recheckException` asks PayTech through the same procedure as the IPN. On a
+ *   * `recheckException` asks the payment's own provider through the same procedure as its notifications. On a
  *     closed or completed payment it can only add to the record. On an in-flight
  *     one, a provider-confirmed answer may complete or close it, through 062 and
  *     063, exactly as the IPN would.
@@ -40,7 +40,8 @@ import { rateLimitDb } from '@/lib/rate-limit'
 import { logAuditEvent } from '@/lib/audit/log'
 import { UuidSchema } from '@/lib/validation/schemas'
 import { paymentDatabaseAuthority } from '@/lib/payments/payment-database-guard'
-import { loadPaytechPaymentById, reconcilePaytechPayment } from '@/lib/payments/paytech-reconcile'
+import { loadPaytechPaymentById } from '@/lib/payments/paytech-reconcile'
+import { reconcileStoredPayment } from '@/lib/payments/bictorys/reconcile'
 import {
   decidePaymentException,
   recordPaymentExceptionRefund,
@@ -158,7 +159,7 @@ async function decision(formData: FormData, action: ExceptionAction): Promise<ne
   return finish(who, id.data, action, note.data, result)
 }
 
-/** The operator checked the PayTech dashboard and the money arrived. Grants nothing. */
+/** The operator checked the provider's dashboard and the money arrived. Grants nothing. */
 export async function confirmExceptionReceipt(formData: FormData): Promise<void> {
   await decision(formData, 'confirm_received')
 }
@@ -240,7 +241,7 @@ export async function recordExceptionRefund(formData: FormData): Promise<void> {
   return finish(who, id.data, 'record_refund', note.data, result)
 }
 
-/** Ask PayTech again. With no confirmed contract it sends nothing and changes nothing. */
+/** Ask the provider again. With no confirmed contract it sends nothing and changes nothing. */
 // `recheck` also questions a completed payment, which the IPN only does on a cancellation.
 export async function recheckException(formData: FormData): Promise<void> {
   const admin = await requirePlatformAdmin()
@@ -262,7 +263,7 @@ export async function recheckException(formData: FormData): Promise<void> {
   const row = await loadPaytechPaymentById(String(data.payment_id))
   if (!row) back('not_found')
 
-  const result = await reconcilePaytechPayment(row, { source: 'admin', recheck: true })
+  const result = await reconcileStoredPayment(row, { source: 'admin', recheck: true })
 
   await logAuditEvent({
     eventType:     'payment.verification_requested',

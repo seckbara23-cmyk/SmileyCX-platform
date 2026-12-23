@@ -1,6 +1,6 @@
 import 'server-only'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { isValidPaytechRedirectUrl } from '@/lib/payments/paytech-client'
+import { bictorysLinkResumable, isValidBictorysRedirectUrl } from '@/lib/payments/bictorys/client'
 import { IN_FLIGHT_STATUSES } from '@/lib/payments/payment-completion'
 import { createLogger } from '@/lib/logger'
 
@@ -38,14 +38,14 @@ export interface InflightPaytechAttempt {
   /** The order reference, the only identifier a learner is shown. */
   readonly reference: string
   readonly createdAt: string
-  /** A valid hosted-page URL is stored, so checkout can offer the same page again. */
+  /** A valid hosted page is stored and has not expired, so checkout can offer it again. */
   readonly resumable: boolean
 }
 
 /** How many attempts a page lists. One per course is the invariant, so this is generous. */
 const DEFAULT_LIMIT = 5
 
-const SELECT = 'id, course_id, pack_id, reference, created_at, metadata, courses(slug, title), course_packs(code, title)'
+const SELECT = 'id, course_id, pack_id, reference, created_at, metadata, provider, courses(slug, title), course_packs(code, title)'
 
 /**
  * The learner's OPENED attempts still in flight (a token was stored, so a hosted
@@ -63,7 +63,8 @@ export async function inflightPaytechAttempts(
       .from('payments')
       .select(SELECT)
       .eq('user_id', userId)
-      .eq('provider', 'paytech')
+      // CX-BICTORYS-02: Bictorys attempts, and legacy PayTech ones still in flight.
+      .in('provider', ['bictorys', 'paytech'])
       .in('status', [...IN_FLIGHT_STATUSES])
       .not('provider_token', 'is', null)
     if (opts.courseId) scoped = scoped.eq('course_id', opts.courseId)
@@ -123,6 +124,8 @@ function toAttempt(row: Record<string, unknown>): InflightPaytechAttempt | null 
     reference:   String(row.reference ?? ''),
     createdAt:   String(row.created_at ?? ''),
     // Only whether it exists and is the provider's. The URL itself stays on the server.
-    resumable:   isValidPaytechRedirectUrl(stored),
+    // Only a Bictorys hosted page is ever offered again; a legacy PayTech page never is.
+    resumable:   row.provider === 'bictorys' && isValidBictorysRedirectUrl(stored)
+                 && bictorysLinkResumable(String(row.created_at ?? '')),
   }
 }
