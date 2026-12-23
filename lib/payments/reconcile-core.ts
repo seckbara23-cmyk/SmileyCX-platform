@@ -149,7 +149,7 @@ export interface ReconcileOptions {
   hint?: SettlementHint | null
   /** What that notification said, as a digest, so a repeat can be recognised. */
   fingerprint?: string | null
-  /** Also ask the provider about a COMPLETED payment. An administrator's request, or the sweep's. */
+  /** Also ask the provider about a COMPLETED payment: an administrator, the sweep, or news of a refund. */
   recheck?: boolean
 }
 

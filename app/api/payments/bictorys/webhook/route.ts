@@ -163,7 +163,10 @@ export async function POST(req: Request) {
   }
 
   // ── 6. the provider decides, through the API — not the notification ──
-  const result = await reconcileBictorysPayment(payment, { source: 'ipn', hint: notification.hint, fingerprint })
+  // A refund says nothing about money coming in, but it questions a completed payment: ask now.
+  const result = await reconcileBictorysPayment(payment, {
+    source: 'ipn', hint: notification.hint, fingerprint, recheck: notification.notAPayment,
+  })
   log.info({ paymentId: payment.id, hint: notification.hint, result: result.kind }, 'Bictorys webhook reconciled')
   return respond(result, notification.hint === 'paid')
 }

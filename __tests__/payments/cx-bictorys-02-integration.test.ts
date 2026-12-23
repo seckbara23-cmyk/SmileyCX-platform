@@ -532,7 +532,7 @@ async function setEnvironment(mode: 'live' | 'sandbox') {
 /** A webhook body as Bictorys documents it (setup-webhook). SIMULATED. */
 function webhookBody(txId: string, over: Record<string, unknown> = {}) {
   return JSON.stringify({
-    id: transactionOf(txId), status: 'succeeded', amount: PRICE_C1, currency: 'XOF',
+    id: transactionOf(txId), type: 'payment', status: 'succeeded', amount: PRICE_C1, currency: 'XOF',
     merchantReference: B.refs.get(txId) ?? 'SCX-NONE', paymentReference: B.refs.get(txId) ?? 'SCX-NONE',
     paymentMeans: 'wave_money', ...over,
   })
@@ -576,7 +576,7 @@ async function adminAction(name: 'verifyPaytechPayment' | 'closeUnpaidPaytechPay
 
 /** A decision in the exception queue, sent as the page sends it. */
 async function exceptionAction(
-  name: 'dismissException' | 'requireExceptionRefund' | 'recordExceptionRefund',
+  name: 'dismissException' | 'requireExceptionRefund' | 'recordExceptionRefund' | 'recordExceptionAccess',
   exceptionId: string, fields: Record<string, string> = {},
 ) {
   const mod = await import('@/app/(admin)/admin/payments/exception-actions')
@@ -1946,6 +1946,7 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
     it.each([
       ['the payment itself becomes "reversed"', (txId: string) => [transaction(txId, 'reversed')]],
       ['a "refund" is listed beside the payment', (txId: string) => [transaction(txId, 'succeeded'), refundOf(txId)]],
+      ['a "refund" that names no order is listed beside the payment', (txId: string) => [transaction(txId, 'succeeded'), { ...refundOf(txId), merchantReference: null }]],
     ])('%s: the next sweep tells a person, who records it; the payment becomes refunded and access is left to them', async (_label, list) => {
       const txId = await paid()
       B.tx.set(txId, list(txId))
@@ -1953,7 +1954,10 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       const e = await exceptionFor(txId)
       expect(e).toMatchObject({ state: 'open', provider_answer: 'settlement_status_unrecognised', provider_amount: null })
       expect((await rowFor(txId)).status, 'nothing moves by itself').toBe('completed')
-      expect(await queueHtml()).toContain('Bictorys donne un état inhabituel (remboursement ou contestation possible)')
+      const html = await queueHtml()
+      expect(html).toContain('Bictorys donne un état inhabituel (remboursement ou contestation possible)')
+      expect(html, 'nobody is told to refund what is already refunded').toContain('ne remboursez pas une seconde fois')
+      expect(html).not.toContain('payée deux fois')
 
       expect(await exceptionAction('requireExceptionRefund', e.id)).toBe('exception_require_refund_done')
       expect(await exceptionAction('recordExceptionRefund', e.id, {
@@ -1988,7 +1992,8 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(e).toMatchObject({ state: 'open', provider_amount: 2 * PRICE_C1 })
       const html = await queueHtml()
       expect(html).toMatch(/Bictorys indique 90\s000 XOF reçus pour une commande de 45\s000 XOF/)
-      expect(html).toContain('Remboursez le paiement en trop dans le tableau de bord Bictorys')
+      expect(html).toContain('si le paiement en trop y est déjà remboursé, ne')
+      expect(html).toContain('Sinon, remboursez seulement celui-là')
       expect(html).not.toContain('PayTech')
 
       // The administrator refunds the second payment at Bictorys, then closes the record.
@@ -2000,6 +2005,60 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await dbHasAccess(L1, C1)).toBe(true)
       expect(await counts()).toMatchObject({ completed: 1, entitlements: 1 })
       expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', resolution: 'nothing_to_return', post_settlement_report_at: null })
+    })
+
+    it('an order paid twice whose extra payment is then listed as a refund: the record comes back once, and never says to refund again', async () => {
+      const txId = await paid()
+      const both = [transaction(txId, 'succeeded'), transaction(txId, 'succeeded', { id: transactionOf(txId, 2) })]
+      B.tx.set(txId, both)
+      await sweep()
+      const e = await exceptionFor(txId)
+      B.tx.set(txId, [...both, refundOf(txId)])
+      expect(await exceptionAction('dismissException', e.id)).toBe('exception_dismiss_done')
+      await sweep()
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'open', provider_answer: 'settlement_status_unrecognised', provider_amount: 2 * PRICE_C1 })
+      const html = await queueHtml()
+      expect(html).toContain('Un remboursement a peut-être déjà été fait')
+      expect(html).not.toContain('remboursez seulement celui-là')
+
+      expect(await exceptionAction('dismissException', e.id)).toBe('exception_dismiss_done')
+      await sweep()
+      await sweep()
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', resolution: 'nothing_to_return' })
+      expect(await rowFor(txId)).toMatchObject({ status: 'completed' })
+      expect(await dbHasAccess(L1, C1)).toBe(true)
+    })
+
+    it('an order paid twice before it completed: the queue says how to keep the sale, and those steps work', async () => {
+      const txId = await startAndTx(user(L1))
+      B.tx.set(txId, [transaction(txId, 'succeeded'), transaction(txId, 'succeeded', { id: transactionOf(txId, 2) })])
+      expect((await webhook(txId)).body.detail).toBe('refused:settlement_amount_mismatch')
+      const html = await queueHtml()
+      expect(html).toContain('L’accès n’est pas ouvert. Pour garder la vente')
+      expect(html).not.toContain('marquerait la vente entière')
+
+      await asSuper(`insert into public.entitlements (user_id, course_id, source, status) values ($1, $2, 'MANUAL_ADMIN', 'ACTIVE')`, [L1, C1])
+      const e = await exceptionFor(txId)
+      expect(await exceptionAction('recordExceptionAccess', e.id)).toBe('exception_record_access_done')
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved' })
+      expect(await dbHasAccess(L1, C1)).toBe(true)
+    })
+
+    it('a refund notification claims no payment: it makes the check happen at once, and asks nobody for a second refund', async () => {
+      const txId = await paid()
+      B.tx.set(txId, [transaction(txId, 'succeeded'), refundOf(txId)])
+      expect(await webhook(txId, { id: transactionOf(txId, 9), type: 'refund' })).toMatchObject({ status: 200 })
+      const e = await exceptionFor(txId)
+      expect(e).toMatchObject({ state: 'open', first_signal: 'amount_mismatch', provider_answer: 'settlement_status_unrecognised', provider_amount: null })
+      expect(await queueHtml()).not.toMatch(/Il peut s’agir\s+d’un (autre|second) paiement/)
+
+      // Recorded as refunded, a repeat of it blocks nobody.
+      expect(await exceptionAction('requireExceptionRefund', e.id)).toBe('exception_require_refund_done')
+      expect(await exceptionAction('recordExceptionRefund', e.id, {
+        externalReference: 'BICTORYS-REFUND-0002', amount: String(PRICE_C1), currency: 'XOF', refundedOn: new Date().toISOString().slice(0, 10),
+      })).toBe('exception_refund_recorded_access_live')
+      expect(await webhook(txId, { id: transactionOf(txId, 9), type: 'refund', note: 'again' })).toMatchObject({ status: 200 })
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', resolution: 'refund_confirmed', post_settlement_report_at: null })
     })
   })
 })

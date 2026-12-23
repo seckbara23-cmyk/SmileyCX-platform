@@ -156,13 +156,19 @@ function headline(e: PaymentExceptionView): string {
 }
 
 /**
- * A completed order for which the provider reports more than its price: a Bictorys link can
- * be paid twice. Recording a refund here would mark the whole sale refunded, so the page
- * says what to do instead.
+ * Bictorys LAST reported more than the price: one of its links can be paid twice. Recording a
+ * refund here would mark the whole sale refunded, so the page says what to do instead. Only
+ * while that is its last word: the amount stays on the record after a refund was made.
  */
 const paidTwice = (e: PaymentExceptionView) =>
-  e.state === 'open' && e.payment?.status === 'completed' && e.refundState === 'not_assessed'
+  e.state === 'open' && e.payment?.provider === 'bictorys' && e.refundState === 'not_assessed'
+  && e.providerAnswer === 'settlement_amount_mismatch'
   && e.providerAmount !== null && e.providerAmount > e.payment.amount
+
+/** Its last word on a completed sale is one we do not settle on: often a refund already made. */
+const maybeRefunded = (e: PaymentExceptionView) =>
+  e.state === 'open' && e.payment?.provider === 'bictorys' && e.payment.status === 'completed'
+  && e.refundState === 'not_assessed' && e.providerAnswer === 'settlement_status_unrecognised'
 
 /** What the provider has said on this record that a person should read, in the words of the queue. */
 function providerSaid(e: PaymentExceptionView): string[] {
@@ -483,9 +489,30 @@ export default function ExceptionQueue({ exceptions }: { exceptions: PaymentExce
                 <p role="alert" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
                   {P(e)} indique {e.providerAmount?.toLocaleString('fr-FR')} {e.payment.currency} reçus pour une commande de{' '}
                   {e.payment.amount.toLocaleString('fr-FR')} {e.payment.currency} : la commande a probablement été payée deux fois.
-                  Remboursez le paiement en trop dans le tableau de bord {P(e)}, puis choisissez « Classer : rien à
-                  rembourser » en notant la référence de ce remboursement. « Un remboursement est nécessaire » marquerait
-                  la vente entière comme remboursée.
+                  Ouvrez-la d’abord dans le tableau de bord {P(e)} : si le paiement en trop y est déjà remboursé, ne
+                  remboursez rien de plus.{' '}
+                  {e.payment.status === 'completed' ? (
+                    <>
+                      Sinon, remboursez seulement celui-là. Choisissez ensuite « Classer : rien à rembourser » en notant la
+                      référence de ce remboursement. « Un remboursement est nécessaire » marquerait la vente entière comme
+                      remboursée.
+                    </>
+                  ) : (
+                    <>
+                      L’accès n’est pas ouvert. Pour garder la vente : remboursez seulement le paiement en trop, accordez
+                      l’accès dans Accès formations, puis choisissez « L’accès a été accordé pour ce paiement ». Pour
+                      l’annuler : remboursez la totalité, puis choisissez « Un remboursement est nécessaire ».
+                    </>
+                  )}
+                </p>
+              )}
+
+              {maybeRefunded(e) && (
+                <p role="alert" className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-xs text-amber-900">
+                  Un remboursement a peut-être déjà été fait. Ouvrez cette commande dans le tableau de bord {P(e)} avant
+                  tout remboursement. Si la vente entière est déjà remboursée, ne remboursez pas une seconde fois :
+                  choisissez « Un remboursement est nécessaire », puis enregistrez celui qui a été fait. Si seul un
+                  paiement en double est remboursé, choisissez « Classer : rien à rembourser ».
                 </p>
               )}
 

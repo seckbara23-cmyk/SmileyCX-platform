@@ -305,25 +305,30 @@ export async function confirmBictorysStatus(
   if (body.length >= BICTORYS_LIST_PAGE_SIZE) return unknown('too_many_transactions')
 
   const read = []
+  let notAPayment: unknown = null
   for (const tx of body as unknown[]) {
     // The filter is Bictorys'. A transaction that is not ours means it did not do what we
-    // rely on, so nothing in the answer is trusted.
-    if (readPath(tx, contract.referencePath) !== target.reference) return unknown('reference_mismatch')
+    // rely on, so nothing in the answer is trusted. One that is not a payment (a refund) may
+    // name no order: it was listed under ours, so a person must see it.
+    const reference = readPath(tx, contract.referencePath)
+    const kind = readPath(tx, contract.typePath)
+    const isPayment = kind === contract.paymentType
+    const namesNoOrder = reference === undefined || reference === null || reference === ''
+    if (reference !== target.reference && (isPayment || !namesNoOrder)) return unknown('reference_mismatch')
+    if (!isPayment) { notAPayment ??= tx; continue }
     const raw = readPath(tx, contract.statusPath)
     if (typeof raw !== 'string' || raw.trim().length === 0) return unknown('status_missing', shapeOf(tx))
     const parts = contract.grossAmountPaths.map(p => amountAt(tx, p))
     const currencyRaw = readPath(tx, contract.currencyPath)
     read.push({
       tx,
-      kind: readPath(tx, contract.typePath),
       word: raw.trim().toLowerCase(),
       amount: parts.some(p => p === null) ? null : parts.reduce<number>((sum, p) => sum + (p as number), 0),
       currency: typeof currencyRaw === 'string' && currencyRaw.trim() ? currencyRaw.trim().toUpperCase() : null,
     })
   }
 
-  const notAPayment = read.find(t => t.kind !== contract.paymentType)
-  if (notAPayment) return unknown('status_unrecognised', shapeOf(notAPayment.tx))
+  if (notAPayment !== null) return unknown('status_unrecognised', shapeOf(notAPayment))
 
   const paid = read.filter(t => contract.paid.includes(t.word))
   if (paid.length > 0) {

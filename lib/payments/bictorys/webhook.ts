@@ -49,6 +49,8 @@ export interface BictorysNotification {
   readonly currency: string | null
   /** What the notification claims. A hint for the exception record, never proof. */
   readonly hint: SettlementHint | null
+  /** It names a type, and not a payment: a refund, for one. It never claims that money came in. */
+  readonly notAPayment: boolean
 }
 
 /**
@@ -69,11 +71,14 @@ export function parseBictorysNotification(raw: string): BictorysNotification | n
   if (reference === null || reference.length > 64) return null
   const currency = typeof b.currency === 'string' && b.currency.trim() ? b.currency.trim().toUpperCase() : null
   const status = typeof b.status === 'string' ? b.status.trim().toLowerCase() : ''
+  const type = text(b.type)
+  const notAPayment = type !== null && type !== 'payment'
   const hint: SettlementHint | null =
-    status === 'succeeded' ? 'paid'
+    notAPayment ? null
+    : status === 'succeeded' ? 'paid'
     : status === 'failed' || status === 'cancelled' ? 'cancelled'
     : null
-  return { transactionId: id, reference, currency, hint,
+  return { transactionId: id, reference, currency, hint, notAPayment,
     referencesDisagree: merchantReference !== null && paymentReference !== null && merchantReference !== paymentReference }
 }
 

@@ -377,7 +377,8 @@ describe('CX-BICTORYS-02 · webhook authentication and parsing', () => {
 
   it('reads the transaction id, our reference, the currency and the claimed status as a hint only', () => {
     const body = JSON.stringify({ id: TX, status: 'succeeded', merchantReference: ` ${REF} `, currency: 'xof', amount: 1 })
-    expect(parseBictorysNotification(body)).toEqual({ transactionId: TX, reference: REF, referencesDisagree: false, currency: 'XOF', hint: 'paid' })
+    expect(parseBictorysNotification(body)).toEqual({ transactionId: TX, reference: REF, referencesDisagree: false, currency: 'XOF', hint: 'paid', notAPayment: false })
+    expect(parseBictorysNotification(JSON.stringify({ id: TX, type: 'refund', status: 'succeeded', merchantReference: REF }))).toMatchObject({ hint: null, notAPayment: true })
     expect(parseBictorysNotification(JSON.stringify({ id: TX, status: 'cancelled', paymentReference: REF }))?.hint).toBe('cancelled')
     expect(parseBictorysNotification(JSON.stringify({ id: TX, status: 'pending', merchantReference: REF }))?.hint).toBeNull()
     for (const bad of ['{', '[]', '"x"', JSON.stringify({ status: 'succeeded' }), JSON.stringify({ id: 'abc', merchantReference: REF }), JSON.stringify({ id: TX, status: 'succeeded' })]) {
@@ -387,7 +388,7 @@ describe('CX-BICTORYS-02 · webhook authentication and parsing', () => {
 
   it('reads the notification Bictorys itself delivered in the sandbox', () => {
     const n = parseBictorysNotification(JSON.stringify(SANDBOX.webhook.body))
-    expect(n).toEqual({ transactionId: SANDBOX.webhook.body.id, reference: 'SCX-SANDBOX-0006', referencesDisagree: false, currency: 'XOF', hint: 'paid' })
+    expect(n).toEqual({ transactionId: SANDBOX.webhook.body.id, reference: 'SCX-SANDBOX-0006', referencesDisagree: false, currency: 'XOF', hint: 'paid', notAPayment: false })
     expect(SANDBOX.webhook.headers).toContain(BICTORYS_WEBHOOK_SECRET_HEADER)
     expect(SANDBOX.webhook.headers).not.toContain('x-webhook-signature')
   })
