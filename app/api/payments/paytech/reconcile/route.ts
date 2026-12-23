@@ -14,11 +14,16 @@ import {
 } from '@/lib/payments/paytech-reconcile'
 import { createLogger } from '@/lib/logger'
 import { checkCommercialIntegrity } from '@/lib/catalogue/commercial-integrity'
+import { DAILY_CHECK_LEASE_MS, SWEEP_LEASE_MS, takeLease } from '@/lib/payments/sweep-lease'
 
 /**
- * PayTech reconciliation sweep — XP-PAYTECH-04 (XP-PAYTECH-READY-01 P2).
+ * Payment reconciliation sweep — XP-PAYTECH-04 (XP-PAYTECH-READY-01 P2), for every
+ * provider since CX-BICTORYS-02. The path is historical.
  *
- * `GET /api/payments/paytech/reconcile`, called by Vercel Cron (`vercel.json`).
+ * `GET /api/payments/paytech/reconcile`, called by Vercel Cron every hour (`vercel.json`).
+ * Hourly because it is the only automatic recovery of a lost notification: Bictorys tries
+ * three times within about seven seconds, then never again. A payment whose notification
+ * was lost is settled at the first run after its first 15 minutes.
  *
  * Before this existed, a payment whose notification was lost, refused or
  * acknowledged before it could be resolved stayed `processing` forever with the
@@ -49,6 +54,9 @@ import { checkCommercialIntegrity } from '@/lib/catalogue/commercial-integrity'
  * first, once the caller is authenticated: they need no provider call, so neither a
  * slow provider nor missing PayTech credentials can starve them.
  *
+ * One run at a time (`sweep-lease.ts`): a run that finds another going, or a second
+ * delivery of the same run, does nothing and says so.
+ *
  * A finished run leaves a dated row in the audit log, and the admin page warns when
  * the last one is too old, because a sweep that has stopped cannot report itself.
  *
@@ -57,6 +65,8 @@ import { checkCommercialIntegrity } from '@/lib/catalogue/commercial-integrity'
 
 export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
+/** Seconds. A run still going then is cut off, always before its lease expires. */
+export const maxDuration = 300
 
 const log = createLogger('api/payments/paytech/reconcile')
 
@@ -107,6 +117,17 @@ export async function GET(req: Request) {
   // admin page then warns of one overdue.
   const started = Date.now()
 
+  // Nothing is written on a database this deployment may not act on, the lease included.
+  if (!(await paymentDatabaseAuthority()).allowed) {
+    return NextResponse.json({ error: 'unavailable' }, { status: 503 })
+  }
+  const lease = await takeLease('payment-sweep', secret, SWEEP_LEASE_MS)
+  if (lease === 'held') {
+    log.warn('reconciliation sweep skipped: another run holds the lease')
+    return NextResponse.json({ ok: true, skipped: 1 })
+  }
+  if (lease === 'unavailable') return NextResponse.json({ error: 'retry' }, { status: 503 })
+
   // ── 0. what needs no provider call goes first ──
   // Each asks whether this deployment may act on this database, so neither writes
   // anything on one that may not.
@@ -127,9 +148,6 @@ export async function GET(req: Request) {
   if (!paytechAvailability.available && !bictorysAvailability.available) {
     log.warn({ paytech: paytechAvailability.blockedBy, bictorys: bictorysAvailability.blockedBy },
       'reconciliation sweep skipped: processing unavailable')
-    return NextResponse.json({ error: 'unavailable' }, { status: 503 })
-  }
-  if (!(await paymentDatabaseAuthority()).allowed) {
     return NextResponse.json({ error: 'unavailable' }, { status: 503 })
   }
 
@@ -278,6 +296,10 @@ export async function GET(req: Request) {
 
   // XP-PAYTECH-P7: price changes and access-grant failures, read-only. Never throws and never
   // changes the sweep's own result, which is already recorded above. Counts only, like the sweep.
+  // Once a day: it reports a whole day's changes, so an hourly run would repeat each e-mail.
+  if ((await takeLease('commercial-integrity', secret, DAILY_CHECK_LEASE_MS)) !== 'acquired') {
+    return NextResponse.json({ ok: true, ...counts })
+  }
   const integrity = await checkCommercialIntegrity()
   return NextResponse.json({
     ok: true,

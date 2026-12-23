@@ -505,7 +505,7 @@ async function decide(adapter: SettlementAdapter, row: PaymentRow, opts: Reconci
       log.info({ paymentId: row.id, source: opts.source, requiresReview: outcome.requiresReview },
         `${adapter.label} payment completed and entitlement granted`)
       // The completion may have flagged what it does not cover. A person hears of that now,
-      // not at the next daily sweep. A normal payment has nothing due, and sends nothing.
+      // not at the next hourly sweep. A normal payment has nothing due, and sends nothing.
       await sendPendingExceptionAlerts({ paymentId: row.id })
       // XP-LAUNCH-FINAL-11 (CGV art. 4.4): the learner's confirmation, once, on the fresh
       // completion only (`already_completed` returned above). It never throws.

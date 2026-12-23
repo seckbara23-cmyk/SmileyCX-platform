@@ -241,7 +241,7 @@ describe('CX-BICTORYS-02 · the authoritative status read', () => {
   const target = { reference: REF, openedAt: new Date(NOW - HOUR).toISOString() }
   const old = { reference: REF, openedAt: new Date(NOW - 2.5 * HOUR).toISOString() }
   const tx = (over: Record<string, unknown> = {}) => ({
-    id: TX, status: 'succeeded', amount: 9900, currency: 'XOF', merchantReference: REF, paymentReference: REF, ...over,
+    id: TX, type: 'payment', status: 'succeeded', amount: 9900, currency: 'XOF', merchantReference: REF, paymentReference: REF, ...over,
   })
   const ask = (body: unknown, o: { contract?: BictorysSettlementContract | null; status?: number; target?: typeof target } = {}) => {
     const f = fakeFetch(o.status ?? 200, body)
@@ -306,6 +306,16 @@ describe('CX-BICTORYS-02 · the authoritative status read', () => {
     expect(await ask([tx(), tx({ currency: 'EUR' })]).run).toMatchObject({ outcome: 'paid', currency: 'EUR' })
   })
 
+  it('only a payment is money received: a refund, a payout or a kind it does not name is left to a person', async () => {
+    for (const type of ['refund', 'payout', 'transfer', 'settlement', 'Payment', null, undefined]) {
+      for (const list of [[tx({ type })], [tx(), tx({ type })], [tx({ type, status: 'failed' }), tx()]]) {
+        const r = await ask(list).run
+        expect(r, String(type)).toMatchObject({ outcome: 'unknown', reason: 'status_unrecognised', amount: null })
+      }
+    }
+    for (const recorded of Object.values(SANDBOX.transactions)) expect((recorded as { type: string }).type).toBe(CONTRACT.paymentType)
+  })
+
   it('never maps authorized or reversed, and reports an unknown word by shape only', async () => {
     for (const status of ['authorized', 'reversed', 'expiré', 'refunded']) {
       const r = await ask([tx({ status, customerObject: { phone: '+221770000000' } })]).run
@@ -350,6 +360,8 @@ describe('CX-BICTORYS-02 · the settlement contract', () => {
     expect(bictorysContractProblems({ ...c, pending: ['succeeded'] }).join()).toMatch(/both paid and pending/)
     expect(bictorysContractProblems({ ...c, grossAmountPaths: [] }).join()).toMatch(/grossAmountPaths/)
     expect(bictorysContractProblems({ ...c, statusPath: 'a..b' }).join()).toMatch(/statusPath/)
+    expect(bictorysContractProblems({ ...c, typePath: '' }).join()).toMatch(/typePath/)
+    expect(bictorysContractProblems({ ...c, paymentType: 'Payment!' }).join()).toMatch(/paymentType/)
   })
 })
 

@@ -99,13 +99,18 @@ const H = vi.hoisted(() => ({
   paytechContract: null as null | Record<string, unknown>,
   /** Every statement any Supabase client ran: proves "no database read" where it matters. */
   dbCalls: 0,
+  /** How often the daily commercial integrity check ran. */
+  integrityRuns: 0,
 }))
 
 vi.mock('@/lib/supabase/admin', () => ({ createAdminClient: () => H.makeClient('service_role') }))
 vi.mock('@/lib/supabase/server', () => ({ createClient: async () => H.makeClient('authenticated') }))
 // Read-only, tested elsewhere; it would only add queries to every sweep.
 vi.mock('@/lib/catalogue/commercial-integrity', () => ({
-  checkCommercialIntegrity: async () => ({ priceChanges: 0, priceChangesOutsideApp: 0, accessLinkMissing: 0, alertsSent: 0 }),
+  checkCommercialIntegrity: async () => {
+    H.integrityRuns += 1
+    return { priceChanges: 0, priceChangesOutsideApp: 0, accessLinkMissing: 0, alertsSent: 0 }
+  },
 }))
 vi.mock('@/lib/logger', () => {
   const make = (module: string) => {
@@ -287,6 +292,7 @@ function take(src: string, re: RegExp, label: string): string {
   if (!m) throw new Error(`harness could not extract ${label} — the migration text changed`)
   return m[0]
 }
+const M011 = mig('011_security_fixes.sql')
 const M037 = mig('037_entitlements.sql')
 const M058 = mig('058_payment_provider_foundation.sql')
 const M059 = mig('059_payment_column_select_security.sql')
@@ -297,6 +303,8 @@ const M064 = mig('064_payment_exceptions.sql')
 const M065 = mig('065_commercial_offers.sql')
 
 const FROM = {
+  rateLimits:        take(M011, /CREATE TABLE IF NOT EXISTS rate_limits \([\s\S]*?\n\);/, '011 rate_limits'),
+  checkRateLimit:    take(M011, /CREATE OR REPLACE FUNCTION check_rate_limit\([\s\S]*?\n\$\$;/, '011 check_rate_limit'),
   auditLog:          take(mig('027_identity_hardening.sql'), /create table if not exists public\.audit_log \([\s\S]*?\n\);/, '027 audit_log'),
   entitlementsTable: take(M037, /create table if not exists public\.entitlements \([\s\S]*?\n\);/, '037 entitlements'),
   liveIndex:         take(M037, /create unique index if not exists entitlements_one_live_per_course_idx[\s\S]*?;/, '037 live index'),
@@ -399,8 +407,9 @@ create function public.is_email_verified() returns boolean language sql stable s
   $$ select exists (select 1 from auth.users where id = auth.uid() and email_confirmed_at is not null) $$;
 create function public.current_account_status() returns text language sql stable security definer set search_path = public as
   $$ select account_status from public.profiles where id = auth.uid() $$;
-create function public.check_rate_limit(p_key text, p_limit integer, p_window_ms bigint) returns jsonb language sql as
-  $$ select jsonb_build_object('success', true, 'count', 1, 'limit', p_limit, 'reset_at', 0) $$;
+-- The real one: the sweep's lease rests on it.
+${FROM.rateLimits}
+${FROM.checkRateLimit}
 ${FROM.hasAccess}
 
 ${FROM.modeValid}
@@ -474,7 +483,7 @@ const transactionOf = (chargeId: string, n = 1) => chargeId.replace(/^b1c70000/,
 /** One transaction as Bictorys lists it. SIMULATED. */
 function transaction(txId: string, status: string, over: Record<string, unknown> = {}) {
   return {
-    id: transactionOf(txId), status, amount: PRICE_C1, currency: 'XOF',
+    id: transactionOf(txId), type: 'payment', status, amount: PRICE_C1, currency: 'XOF',
     merchantReference: B.refs.get(txId) ?? 'SCX-NONE', paymentReference: B.refs.get(txId) ?? 'SCX-NONE',
     merchantFees: 0, customerFees: 0, pspName: 'wave_money', ...over,
   }
@@ -540,7 +549,9 @@ async function webhook(txId: string, over: Record<string, unknown> = {}, opts: {
   return { status: res.status, body: await res.json() as Record<string, unknown>, retryAfter: res.headers.get('retry-after') }
 }
 
-async function sweep(auth: string | null = `Bearer ${CRON}`) {
+/** One scheduled run. An hour passes before it, unless the test is about runs that meet. */
+async function sweep(auth: string | null = `Bearer ${CRON}`, opts: { sameHour?: boolean } = {}) {
+  if (!opts.sameHour) await asSuper(`delete from public.rate_limits where key like 'lease:payment-sweep:%'`)
   const { GET } = await import('@/app/api/payments/paytech/reconcile/route')
   const headers: Record<string, string> = {}
   if (auth !== null) headers.authorization = auth
@@ -561,6 +572,35 @@ async function adminAction(name: 'verifyPaytechPayment' | 'closeUnpaidPaytechPay
     return { url, notice: new URL(url, 'https://x.test').searchParams.get('notice') }
   }
   throw new Error('the action did not redirect')
+}
+
+/** A decision in the exception queue, sent as the page sends it. */
+async function exceptionAction(
+  name: 'dismissException' | 'requireExceptionRefund' | 'recordExceptionRefund',
+  exceptionId: string, fields: Record<string, string> = {},
+) {
+  const mod = await import('@/app/(admin)/admin/payments/exception-actions')
+  const [e] = await asSuper(`select evidence_version as v, cardinality(evidence_fingerprints) + cardinality(provider_answers)
+    + greatest(cardinality(provider_amounts) - 1, 0) + (case when evidence_overflow_at is null then 0 else 1 end) as n
+    from public.payment_exceptions where id = $1`, [exceptionId])
+  const fd = new FormData()
+  for (const [k, v] of Object.entries({
+    exceptionId, note: NOTE, attest: 'yes', attestAll: 'yes', evidenceVersion: String(e.v), evidenceCount: String(e.n), ...fields,
+  })) fd.set(k, v)
+  try { await mod[name](fd) } catch (err) {
+    const url = (err as { url?: string }).url
+    if (!url) throw err
+    return new URL(url, 'https://x.test').searchParams.get('notice')
+  }
+  throw new Error('the action did not redirect')
+}
+
+/** The exception queue as an administrator reads it. */
+async function queueHtml() {
+  const { renderToStaticMarkup } = await import('react-dom/server')
+  const { default: ExceptionQueue } = await import('@/app/(admin)/admin/payments/ExceptionQueue')
+  const { listPaymentExceptions } = await import('@/lib/payments/payment-exceptions')
+  return renderToStaticMarkup(ExceptionQueue({ exceptions: await listPaymentExceptions({ states: ['open', 'resolved'] }) }))
 }
 
 async function counts() {
@@ -690,7 +730,7 @@ async function bootEngine() {
 
 /** Every test starts from the same world: users, courses, a sandbox marker, a fake Bictorys, a test-mode env. */
 async function resetWorld() {
-  await asSuper(`truncate public.audit_log, public.entitlements, public.enrollments, public.payments, public.courses, public.profiles, auth.users cascade`)
+  await asSuper(`truncate public.rate_limits, public.audit_log, public.entitlements, public.enrollments, public.payments, public.courses, public.profiles, auth.users cascade`)
   // A non-production deployment acts only on a database that declares itself a sandbox.
   await setEnvironment('sandbox')
   await asSuper(`insert into auth.users (id, email, email_confirmed_at) values
@@ -703,7 +743,7 @@ async function resetWorld() {
     ($3, 'c3', 'Brouillon', 20000, 'XOF', false)`, [C1, C2, C3])
 
   H.user = null; H.logs = []; H.rpcFaultFor = null; H.denyAdmin = false
-  H.emails = []; H.confirmations = []; H.dbCalls = 0
+  H.emails = []; H.confirmations = []; H.dbCalls = 0; H.integrityRuns = 0
   await import('@/lib/payments/bictorys/settlement-contract')
   H.bictorysContract = H.bictorysContractInForce
   H.paytechContract = null
@@ -1819,6 +1859,147 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       expect(await recheckExceptionAction(e.id)).toEqual({ url: '/login?error=forbidden', notice: null })
       expect(H.dbCalls - calls).toBe(0)
       expect(B.requests.length).toBe(reads)
+    })
+  })
+
+  // ═══ A21 one sweep at a time ═════════════════════════════════════════════
+  describe('A21 the hourly sweep never overlaps itself', () => {
+    const lost = async () => {
+      const txId = await startAndTx(user(L1))
+      api(txId, 'succeeded')
+      await age(txId, 20)
+      return txId
+    }
+    /** One run settles the payment, then re-reads it among the completed ones. */
+    const ONE_RUN = 2
+    const finished = async () => (await asSuper(`select count(*)::int as n from public.audit_log where event_type = 'payment.reconciliation_sweep_finished'`))[0].n
+
+    it('two runs at once: one works, the other does nothing and says so', async () => {
+      const txId = await lost()
+      const runs = await Promise.all([sweep(undefined, { sameHour: true }), sweep(undefined, { sameHour: true }), sweep(undefined, { sameHour: true })])
+      expect(runs.map(r => r.status)).toEqual([200, 200, 200])
+      expect(runs.filter(r => r.body.completed === 1)).toHaveLength(1)
+      expect(runs.filter(r => r.body.skipped === 1).map(r => r.body)).toEqual([{ ok: true, skipped: 1 }, { ok: true, skipped: 1 }])
+      expect(txRequests(txId)).toHaveLength(ONE_RUN)
+      expect(await finished()).toBe(1)
+      expect(await counts()).toMatchObject({ completed: 1, entitlements: 1 })
+    })
+
+    it('the same run delivered again just after it finished is skipped; the next hour runs', async () => {
+      const txId = await lost()
+      expect((await sweep(undefined, { sameHour: true })).body).toMatchObject({ completed: 1 })
+      expect((await sweep(undefined, { sameHour: true })).body).toEqual({ ok: true, skipped: 1 })
+      expect(txRequests(txId)).toHaveLength(ONE_RUN)
+      await asSuper(`update public.rate_limits set expires_at = now() - interval '1 second' where key like 'lease:payment-sweep:%'`)
+      expect((await sweep(undefined, { sameHour: true })).body).toMatchObject({ completedChecked: 1 })
+      expect(await finished()).toBe(2)
+    })
+
+    it('a lease nobody could confirm is not held: 503, and Bictorys is not asked', async () => {
+      const txId = await lost()
+      H.rpcFaultFor = { fn: 'check_rate_limit', error: { message: 'simulated' } }
+      expect(await sweep()).toEqual({ status: 503, body: { error: 'retry' } })
+      expect(txRequests(txId)).toHaveLength(0)
+      H.rpcFaultFor = null
+      expect((await sweep()).body).toMatchObject({ completed: 1 })
+    })
+
+    it('a stranger takes no lease, and neither does a deployment that may not act on this database', async () => {
+      await sweep('Bearer wrong-cron-secret-000000000')
+      await setEnvironment('live')
+      expect((await sweep()).status).toBe(503)
+      expect(await asSuper(`select key from public.rate_limits`)).toEqual([])
+    })
+
+    it('hourly runs send the daily price summary once a day', async () => {
+      for (let hour = 0; hour < 5; hour++) expect((await sweep()).status).toBe(200)
+      expect(H.integrityRuns).toBe(1)
+      await asSuper(`update public.rate_limits set expires_at = now() - interval '1 second' where key like 'lease:commercial-integrity:%'`)
+      await sweep()
+      expect(H.integrityRuns).toBe(2)
+    })
+
+    it('the lease outlives the longest run, ends before the next, and its key says nothing', async () => {
+      const { SWEEP_LEASE_MS, DAILY_CHECK_LEASE_MS, leaseKey } = await import('@/lib/payments/sweep-lease')
+      const { maxDuration } = await import('@/app/api/payments/paytech/reconcile/route')
+      expect(SWEEP_LEASE_MS).toBeGreaterThan(maxDuration * 1000)
+      expect(SWEEP_LEASE_MS).toBeLessThan(60 * 60 * 1000)
+      // Free again for the same hour tomorrow, and never twice in one day.
+      expect(DAILY_CHECK_LEASE_MS).toBeGreaterThan(23 * 60 * 60 * 1000)
+      expect(DAILY_CHECK_LEASE_MS).toBeLessThan(24 * 60 * 60 * 1000)
+      expect(leaseKey('payment-sweep', CRON)).not.toContain(CRON)
+      expect(leaseKey('payment-sweep', CRON)).not.toBe(leaseKey('payment-sweep', `${CRON}2`))
+    })
+  })
+
+  // ═══ A22 refunds ═════════════════════════════════════════════════════════
+  describe('A22 a refund made in the Bictorys dashboard', () => {
+    const paid = async () => {
+      const txId = await startAndTx(user(L1))
+      api(txId, 'succeeded')
+      expect((await webhook(txId)).body.detail).toBe('completed')
+      return txId
+    }
+    const refundOf = (txId: string) => transaction(txId, 'succeeded', { id: transactionOf(txId, 9), type: 'refund' })
+
+    // How Bictorys lists a refund has not been observed: both documented readings are covered.
+    it.each([
+      ['the payment itself becomes "reversed"', (txId: string) => [transaction(txId, 'reversed')]],
+      ['a "refund" is listed beside the payment', (txId: string) => [transaction(txId, 'succeeded'), refundOf(txId)]],
+    ])('%s: the next sweep tells a person, who records it; the payment becomes refunded and access is left to them', async (_label, list) => {
+      const txId = await paid()
+      B.tx.set(txId, list(txId))
+      await sweep()
+      const e = await exceptionFor(txId)
+      expect(e).toMatchObject({ state: 'open', provider_answer: 'settlement_status_unrecognised', provider_amount: null })
+      expect((await rowFor(txId)).status, 'nothing moves by itself').toBe('completed')
+      expect(await queueHtml()).toContain('Bictorys donne un état inhabituel (remboursement ou contestation possible)')
+
+      expect(await exceptionAction('requireExceptionRefund', e.id)).toBe('exception_require_refund_done')
+      expect(await exceptionAction('recordExceptionRefund', e.id, {
+        externalReference: 'BICTORYS-REFUND-0001', amount: String(PRICE_C1), currency: 'XOF', refundedOn: new Date().toISOString().slice(0, 10),
+      })).toBe('exception_refund_recorded_access_live')
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', resolution: 'refund_confirmed', refund_amount: PRICE_C1 })
+      expect((await rowFor(txId)).status).toBe('refunded')
+      expect(await dbHasAccess(L1, C1), 'revoking access is a separate decision').toBe(true)
+
+      // Asked again every hour, Bictorys says nothing new: nobody is called back.
+      await sweep()
+      await sweep()
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', post_settlement_report_at: null })
+    })
+
+    it('a refund never counts as a second payment, and never completes an order', async () => {
+      const txId = await startAndTx(user(L1))
+      B.tx.set(txId, [transaction(txId, 'succeeded'), refundOf(txId)])
+      expect((await webhook(txId)).status).not.toBe(500)
+      await age(txId, 20)
+      await sweep()
+      expect(await counts()).toMatchObject({ completed: 0, entitlements: 0 })
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'open', provider_amount: null })
+    })
+
+    it('an order paid twice: the queue says to refund the extra payment and keep the sale; done so, the sale and the access stand', async () => {
+      const txId = await paid()
+      const both = [transaction(txId, 'succeeded'), transaction(txId, 'succeeded', { id: transactionOf(txId, 2) })]
+      B.tx.set(txId, both)
+      await sweep()
+      const e = await exceptionFor(txId)
+      expect(e).toMatchObject({ state: 'open', provider_amount: 2 * PRICE_C1 })
+      const html = await queueHtml()
+      expect(html).toMatch(/Bictorys indique 90\s000 XOF reçus pour une commande de 45\s000 XOF/)
+      expect(html).toContain('Remboursez le paiement en trop dans le tableau de bord Bictorys')
+      expect(html).not.toContain('PayTech')
+
+      // The administrator refunds the second payment at Bictorys, then closes the record.
+      B.tx.set(txId, [both[0], { ...both[1], status: 'reversed' }])
+      expect(await exceptionAction('dismissException', e.id)).toBe('exception_dismiss_done')
+      await sweep()
+      await sweep()
+      expect(await rowFor(txId)).toMatchObject({ status: 'completed' })
+      expect(await dbHasAccess(L1, C1)).toBe(true)
+      expect(await counts()).toMatchObject({ completed: 1, entitlements: 1 })
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', resolution: 'nothing_to_return', post_settlement_report_at: null })
     })
   })
 })

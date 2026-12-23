@@ -258,6 +258,7 @@ function shapeOf(v: unknown, prefix = '', out: string[] = [], depth = 0): string
  * Ask Bictorys for every transaction carrying our reference, and read them through
  * the confirmed contract only. With no contract in force it makes no request.
  *
+ *   anything that is not a payment   → unknown (a refund, say: a person looks)
  *   any succeeded                    → paid, for the total of the succeeded ones
  *   a word the contract does not map → unknown (a person looks)
  *   any pending                      → pending
@@ -314,11 +315,15 @@ export async function confirmBictorysStatus(
     const currencyRaw = readPath(tx, contract.currencyPath)
     read.push({
       tx,
+      kind: readPath(tx, contract.typePath),
       word: raw.trim().toLowerCase(),
       amount: parts.some(p => p === null) ? null : parts.reduce<number>((sum, p) => sum + (p as number), 0),
       currency: typeof currencyRaw === 'string' && currencyRaw.trim() ? currencyRaw.trim().toUpperCase() : null,
     })
   }
+
+  const notAPayment = read.find(t => t.kind !== contract.paymentType)
+  if (notAPayment) return unknown('status_unrecognised', shapeOf(notAPayment.tx))
 
   const paid = read.filter(t => contract.paid.includes(t.word))
   if (paid.length > 0) {

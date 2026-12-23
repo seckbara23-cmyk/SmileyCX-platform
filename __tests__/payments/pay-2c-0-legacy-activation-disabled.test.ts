@@ -163,7 +163,8 @@ describe('PAY-2C-0 — the admin interface offers no activation control', () => 
     // XP-PAYTECH-04 (READY-A1) replaced the PayDunya wording: activation did
     // not "return with PayDunya" — it is now provider-confirmed only.
     expect(raw).toMatch(/Aucun paiement ne peut être marqué « payé » à la main/)
-    expect(raw).toMatch(/PayTech le confirme, de serveur à serveur/)
+    // CX-BICTORYS-04: whichever provider took the payment.
+    expect(raw).toMatch(/le prestataire de paiement \(Bictorys, ou PayTech pour les\s+paiements plus anciens\) le confirme, de serveur à serveur/)
     expect(raw).toMatch(/Admin → Accès/)
     expect(raw).not.toMatch(/PayDunya/)
   })

@@ -324,9 +324,9 @@ describe('READY-P2 FIXED — unresolved payments are retried and reconciled', ()
       .toEqual([true, true, false, false])
   })
 
-  it('a daily sweep is scheduled, authenticated and public on the cron host', () => {
+  it('an hourly sweep is scheduled, authenticated and public on the cron host', () => {
     const cron = JSON.parse(read('vercel.json')) as { crons: { path: string; schedule: string }[] }
-    expect(cron.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '0 5 * * *' }])
+    expect(cron.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
     const route = read('app/api/payments/paytech/reconcile/route.ts')
     expect(route).toMatch(/timingSafeEqual/)
     expect(route).toMatch(/CRON_SECRET/)
@@ -366,6 +366,32 @@ describe('READY-A1 FIXED — the admin payment view tells the truth', () => {
     expect(html).toMatch(/settlement_unknown:contract_unconfirmed/)
     expect(html).toMatch(/Vérifier auprès de PayTech/)
     expect(html).not.toMatch(/PayDunya/)
+  })
+
+  it('CX-BICTORYS-04: an open Bictorys payment can be checked and closed here too, and only one that is stuck is listed as to reconcile', async () => {
+    const minutesAgo = (m: number) => new Date(Date.now() - m * 60_000).toISOString()
+    const row = (reference: string, over: Record<string, unknown>) => ({
+      id: reference, amount: 9900, currency: 'XOF', method: 'card', reference, provider: 'bictorys', provider_mode: 'live',
+      failure_reason: null, last_ipn_at: null, completed_at: null, status: 'processing', created_at: minutesAgo(5),
+      profiles: { full_name: 'A', email: 'a@x' }, courses: { title: 'C' }, ...over,
+    })
+    H.rows = [
+      row('SCX-FRESH', {}),
+      row('SCX-UNPAID', { created_at: minutesAgo(90), failure_reason: 'settlement_pending' }),
+      row('SCX-STUCK', { created_at: minutesAgo(5 * 60), failure_reason: 'settlement_pending' }),
+      row('SCX-UNREADABLE', { failure_reason: 'settlement_unknown:status_unrecognised' }),
+      row('SCX-ABANDONED', { created_at: minutesAgo(600), status: 'expired', failure_reason: 'settlement_expired' }),
+    ]
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { default: AdminPaymentsPage } = await import('@/app/(admin)/admin/payments/page')
+    const all = renderToStaticMarkup(await AdminPaymentsPage({}))
+    expect(all.match(/Vérifier auprès de Bictorys/g), 'every open attempt, and no closed one').toHaveLength(4)
+    expect(all.match(/dans le tableau de bord Bictorys que ce paiement/g)).toHaveLength(4)
+    expect(all).not.toMatch(/Vérifier auprès de PayTech/)
+    expect(all).toContain('À rapprocher (2)')
+    const list = renderToStaticMarkup(await AdminPaymentsPage({ searchParams: Promise.resolve({ filter: 'reconcile' }) } as never))
+    for (const shown of ['SCX-STUCK', 'SCX-UNREADABLE']) expect(list).toContain(shown)
+    for (const hidden of ['SCX-FRESH', 'SCX-UNPAID', 'SCX-ABANDONED']) expect(list).not.toContain(hidden)
   })
 })
 
@@ -499,7 +525,7 @@ describe('vercel.json — this branch does not create a preview deployment', () 
   })
 
   it('still declares the sweep', () => {
-    expect(config.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '0 5 * * *' }])
+    expect(config.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
   })
 })
 
@@ -1054,9 +1080,26 @@ describe('XP-PAYTECH-05 — the admin queue', () => {
     expect(await render([view()])).not.toContain('Désaccord enregistré avec PayTech')
   })
 
+  it('CX-BICTORYS-04: a Bictorys record never sends anyone to PayTech, whatever it says', async () => {
+    const payment = { reference: 'SCX-B', status: 'expired', amount: 9900, currency: 'XOF', providerMode: 'live', provider: 'bictorys' }
+    const signals = ['paid_hint', 'unverified_report', 'provider_paid', 'completion_refused', 'provider_pending', 'provider_not_paid', 'cancel_hint', 'amount_mismatch', 'currency_mismatch']
+    const answers = [null, 'provider_paid', 'provider_not_paid', 'provider_pending', 'settlement_amount_mismatch', 'settlement_amount_unreadable', 'settlement_status_unrecognised']
+    for (const status of ['processing', 'expired', 'completed', 'refunded']) for (const state of ['open', 'resolved']) for (const lastSignal of signals) {
+      const html = await render(answers.flatMap(providerAnswer => ['not_assessed', 'required'].map(refundState => view({
+        id: `${providerAnswer}-${refundState}`, state, lastSignal, detail: providerAnswer, refundState, providerAnswer,
+        providerAnswers: providerAnswer ? [providerAnswer] : [], providerAmount: 19800, providerAmounts: [9900, 19800],
+        paymentReceived: 'confirmed_by_provider', postSettlementReportAt: state === 'resolved' ? '2026-10-03T00:00:00Z' : null,
+        differentReportAt: '2026-10-03T00:00:00Z', differentSignal: lastSignal, notificationCount: 2, evidenceCount: 3, repeatCount: 1,
+        payment: { ...payment, status },
+      }))))
+      expect(html, `${status} ${state} ${lastSignal}`).not.toMatch(/PayTech|\{[PU]\}/)
+      expect(html).toContain('Bictorys')
+    }
+  })
+
   it('the queue says it does not replace the dashboard, even when it is empty', async () => {
     for (const html of [await render([view()]), await render([])]) {
-      expect(html).toContain('complète le rapprochement avec le tableau de bord PayTech')
+      expect(html).toContain('complète le rapprochement avec le tableau de bord du prestataire de paiement')
     }
   })
 
@@ -1097,15 +1140,16 @@ describe('XP-PAYTECH-05 — the admin queue', () => {
     }
 
     it('says nothing while the sweep is recent', async () => {
-      expect(await health({ readable: true, at: '2026-10-31T05:00:00Z' })).toBe('')
-      expect(await health({ readable: true, at: '2026-10-30T01:00:00Z' })).toBe('')
+      expect(await health({ readable: true, at: '2026-10-31T11:07:00Z' })).toBe('')
+      // Vercel can skip a run: one or two missing hours are not a stopped sweep.
+      expect(await health({ readable: true, at: '2026-10-31T09:07:00Z' })).toBe('')
     })
     it('a recent sweep with nobody to alert is not healthy', async () => {
-      const html = await health({ readable: true, at: '2026-10-31T05:00:00Z' }, 0)
+      const html = await health({ readable: true, at: '2026-10-31T11:07:00Z' }, 0)
       expect(html).toContain('Aucun destinataire d’alerte')
     })
     it('warns when the last one is too old', async () => {
-      const html = await health({ readable: true, at: '2026-10-29T05:00:00Z' })
+      const html = await health({ readable: true, at: '2026-10-31T08:07:00Z' })
       expect(html).toContain('n’a pas abouti depuis')
       expect(html).toContain('role="alert"')
     })
@@ -1128,9 +1172,9 @@ describe('XP-PAYTECH-05 — the admin queue', () => {
       expect(html).toContain('n’a pas abouti depuis')
       expect(html).toContain('Aucun destinataire d’alerte')
     })
-    it('the page shows it where PayTech can be processed, and wherever a record waits for a person', () => {
+    it('the page shows it where a provider can be processed, and wherever a record waits for a person', () => {
       const page = read('app/(admin)/admin/payments/page.tsx')
-      expect(page).toMatch(/\(paytechProcessingAvailability\(\)\.available \|\| \(openExceptions \?\? 0\) > 0\) && \(\s*<SweepHealth/)
+      expect(page).toMatch(/\(paytechProcessingAvailability\(\)\.available \|\| bictorysProcessingAvailability\(\)\.available \|\| \(openExceptions \?\? 0\) > 0\) && \(\s*<SweepHealth/)
     })
   })
 

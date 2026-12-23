@@ -19,12 +19,20 @@ import 'server-only'
  * mobile-money page is ALSO `failed`), pending. Documented but not observed: cancelled,
  * processing. `authorized` (captured or not?) and `reversed` (refund or chargeback) are
  * deliberately NOT mapped: an unmapped word fails closed and reaches a person.
+ *
+ * The list also returns refunds and payouts, told apart by `type` alone, and nothing
+ * documented links a refund to the payment it returns. Only a `payment` counts as money
+ * received: a refund carrying our reference would otherwise read as a second payment.
+ * Anything else beside our reference reaches a person, like an unmapped word.
  */
 export interface BictorysSettlementContract {
   /** Where this contract was observed: the sandbox run and its fixture files. */
   readonly confirmedBy: string
   /** Dotted paths summed to obtain the gross amount the learner paid. */
   readonly grossAmountPaths: readonly string[]
+  /** What kind of transaction it is, and the one kind that is money received. */
+  readonly typePath: string
+  readonly paymentType: string
   readonly statusPath: string
   readonly currencyPath: string
   /** Must echo our order reference. */
@@ -39,6 +47,8 @@ export interface BictorysSettlementContract {
 export const BICTORYS_SETTLEMENT_CONTRACT: BictorysSettlementContract | null = Object.freeze({
   confirmedBy: 'Bictorys sandbox, 2026-12-22; answers kept in __tests__/fixtures/bictorys-sandbox.json',
   grossAmountPaths: Object.freeze(['amount']),
+  typePath: 'type',
+  paymentType: 'payment',
   statusPath: 'status',
   currencyPath: 'currency',
   referencePath: 'merchantReference',
@@ -63,10 +73,12 @@ export function bictorysContractProblems(c: BictorysSettlementContract): string[
     problems.push('grossAmountPaths must be dotted paths')
   }
   for (const [name, path] of [
-    ['statusPath', c.statusPath], ['currencyPath', c.currencyPath], ['referencePath', c.referencePath],
+    ['typePath', c.typePath], ['statusPath', c.statusPath], ['currencyPath', c.currencyPath],
+    ['referencePath', c.referencePath],
   ] as const) {
     if (typeof path !== 'string' || !PATH_RE.test(path)) problems.push(`${name} is not a dotted path`)
   }
+  if (typeof c.paymentType !== 'string' || !WORD_RE.test(c.paymentType)) problems.push('paymentType must be one normalised word')
   if (!Array.isArray(c.paid) || c.paid.length === 0) problems.push('paid must name at least one status')
   const seen = new Map<string, string>()
   for (const [name, words] of Object.entries({ paid: c.paid, failed: c.failed, cancelled: c.cancelled, pending: c.pending })) {

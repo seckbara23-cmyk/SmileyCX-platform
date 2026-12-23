@@ -5,8 +5,8 @@ import { ownerEmails } from '@/lib/auth/owner-email'
 import { sendCommercialIntegrityAlert } from '@/lib/email'
 
 /**
- * XP-PAYTECH-P7 — the daily commercial integrity check, run by the reconciliation cron
- * after a complete sweep. Read-only. It alerts the owners only when it finds something:
+ * XP-PAYTECH-P7 — the daily commercial integrity check, run by the hourly reconciliation cron
+ * after a complete sweep, once a day (its own lease). Read-only. It alerts the owners only when it finds something:
  *
  *   * a price change in the last WINDOW_HOURS (migration 067's append-only record),
  *     and whether it was confirmed in the administration or made OUTSIDE it;
