@@ -16,18 +16,9 @@ import { COURSE_MODULES, COURSE_COPY } from '@/data/seed'
 // and `app/actions/enrollment.ts` still read it.
 import { PLATFORM_MODE } from '@/lib/pilot'
 import { paytechCheckoutAvailabilityFor } from '@/lib/payments/providers'
-import { CUSTOMER_PAYMENT_METHODS } from '@/lib/commerce/payment-methods'
-import { durationLabel } from '../content'
-import {
-  getCourseFeatures, includedItems, NO_CLAIMED_FEATURES, type CourseFeatures,
-} from '@/lib/catalogue/course-features'
 import { getPublicPathsForCourse, pathHref } from '@/lib/queries/catalogue'
 import { PUBLIC_PATHWAYS_VISIBLE } from '@/lib/catalogue/visibility'
 import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
-import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
-import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
-import { resolveCourseEntry, orderedLessons } from '@/lib/learn/resume'
-import { LESSON_OPENS_COLUMNS, lessonOpensFromResult } from '@/lib/learn/lesson-opens'
 import type { Metadata } from 'next'
 
 const COURSE_META: Record<string, { number: number; objectives: string[]; image: string }> = {
@@ -178,12 +169,8 @@ export default async function CourseDetailPage({ params }: Props) {
   // A syllabus is marketing copy; lesson bodies are not. Migration 039 projects
   // exactly the former. `content`, `video_url`, `subtitle_url` and `pdf_url` are
   // structurally absent from these views, so this cannot widen into a leak.
-  // CON-08: what this course really contains (module quizzes, final exam,
-  // certificate). Read beside the syllabus, on the service-role client, as
-  // three booleans; a failed lookup claims nothing.
-  let features: CourseFeatures = NO_CLAIMED_FEATURES
   if (dbCourse) {
-    const [{ data: pubModules }, { data: pubLessons }, courseFeatures] = await Promise.all([
+    const [{ data: pubModules }, { data: pubLessons }] = await Promise.all([
       supabase
         .from('public_course_modules')
         .select('id, slug, title, order_index')
@@ -194,9 +181,7 @@ export default async function CourseDetailPage({ params }: Props) {
         .select('id, module_id, slug, title, duration_minutes, is_preview, order_index')
         .eq('course_id', dbCourse.id)
         .order('order_index'),
-      getCourseFeatures(String(dbCourse.id)),
     ])
-    features = courseFeatures
 
     const lessonsByModule = new Map<string, any[]>()
     for (const l of pubLessons ?? []) {
@@ -224,20 +209,12 @@ export default async function CourseDetailPage({ params }: Props) {
     isEnrolled = !!enroll
   }
 
-  // For enrolled users: load progress to drive smart CTA and progress card.
-  //
-  // CX-RAPID-09 S2-10 / S2-17: the figures come from the shared rule
-  // (lib/learn/progression.ts: completed lessons / lessons, assessments
-  // beside it) and the target from the shared resume rule (lib/learn/resume.ts:
-  // the last lesson left, else the first incomplete lesson in the player's
-  // order). This block used to compute its own totals, counting quizzes as
-  // steps, and could disagree with the dashboard and the player.
+  // For enrolled users: load progress to drive smart CTA and progress card
   type CourseProgress = {
     completedLessons: number; totalLessons: number
     completedSteps: number;  totalSteps: number
     percentage: number; continueUrl: string
     nextStep: 'lesson' | 'quiz' | 'final-exam' | 'certificate' | 'done'
-    progression: CourseProgression
     /** CX-RAPID-09: the shared certificate rule's verdict for this learner. */
     certificate: CertificateVerdict
     /** The learner's valid certificate for this course, when one exists. */
@@ -246,94 +223,88 @@ export default async function CourseDetailPage({ params }: Props) {
   let enrolledProgress: CourseProgress | null = null
 
   if (isEnrolled && user && dbCourse) {
-    const allLessonIds = orderedLessons(modules as any).map(x => x.lesson.id)
+    const allLessonPairs = modules.flatMap((m: any) =>
+      (m.lessons ?? []).map((l: any) => ({ lessonId: l.id as string, moduleId: m.id as string }))
+    )
+    const allLessonIds = allLessonPairs.map(x => x.lessonId)
     const moduleIds    = modules.map((m: any) => m.id as string)
+    // UAT-ROUTE-01: never interpolate a possibly-absent segment. `modules` is
+    // RLS-filtered, so it is empty for an unentitled learner and the old
+    // template produced "/learn/<slug>/undefined/undefined".
+    const lessonHrefFallback = learnEntryHref(slug, modules)
 
-    // One wait: progress, the course's quizzes, its final exam (ordered like
-    // the exam page and the certificate rule, so all three name the same exam),
-    // the learner's own certificate, attempts with their scores, and the
-    // resume point.
-    const [
-      { data: lessonProgress }, { data: courseQuizzes }, { data: finalExamQ },
-      { data: ownCert }, { data: attemptRows }, opensResult,
-    ] = await Promise.all([
+    const [{ data: lessonProgress }, { data: modQuizRaw }, { data: finalExamQ }, { data: ownCert }] = await Promise.all([
       supabase.from('lesson_progress').select('lesson_id')
         .eq('user_id', user.id).eq('is_completed', true)
         .in('lesson_id', allLessonIds.length > 0 ? allLessonIds : ['__none__']),
-      // RLS returns only quizzes of courses this learner may open; this
-      // course's are picked in memory.
-      supabase.from('quizzes').select('id, module_id, course_id'),
+      moduleIds.length > 0
+        ? supabase.from('quizzes').select('id, module_id').in('module_id', moduleIds)
+        : Promise.resolve({ data: [] as { id: string; module_id: string }[] }),
+      // Ordered like the exam page and the certificate rule, so all three name the same exam.
       supabase.from('quizzes').select('id, passing_score').eq('course_id', dbCourse.id).is('module_id', null)
         .order('created_at', { ascending: true }).order('id', { ascending: true }).limit(1).maybeSingle(),
       supabase.from('certificates').select('id').eq('user_id', user.id).eq('course_id', dbCourse.id)
         .eq('status', 'valid').limit(1).maybeSingle(),
-      supabase.from('quiz_attempts').select('quiz_id, score, max_score, passed').eq('user_id', user.id),
-      // Until migration 070 is applied this read fails: no opening known.
-      supabase.from('lesson_opens').select(LESSON_OPENS_COLUMNS)
-        .eq('user_id', user.id).eq('course_id', dbCourse.id)
-        .then(r => r, () => ({ data: null, error: { code: 'unavailable' } })),
     ])
 
-    const completedSet  = new Set((lessonProgress ?? []).map(r => r.lesson_id as string))
-    const { moduleQuizByModule } = classifyCourseQuizzes(
-      (courseQuizzes ?? []) as { id: string; module_id: string | null; course_id: string | null }[],
-      new Set(moduleIds), dbCourse.id as string)
-    const exam = (finalExamQ as { id?: string; passing_score?: number | null } | null)?.id
+    const completedSet = new Set((lessonProgress ?? []).map(r => r.lesson_id as string))
+    const modQuizzes   = ((modQuizRaw ?? []) as { id: string; module_id: string }[])
+    const exam         = (finalExamQ as { id?: string; passing_score?: number | null } | null)?.id
       ? finalExamQ as { id: string; passing_score: number | null }
       : null
     const certificateId = (ownCert as { id?: string } | null)?.id ?? null
-    const rows = (attemptRows ?? []) as { quiz_id: string; score: number | null; max_score: number | null; passed: boolean | null }[]
-    // Module quizzes keep their stored verdict; the final exam is re-judged by
-    // the shared certificate rule on the stored score, never on `passed`.
-    const passedIds = new Set(rows.filter(a => a.passed === true && a.quiz_id !== exam?.id).map(a => a.quiz_id))
+    const allQuizIds   = [...modQuizzes.map(q => q.id), ...(exam ? [exam.id] : [])]
+    let passedIds      = new Set<string>()
+    let examAttempts: { score: number | null; max_score: number | null }[] = []
 
-    // ── CX-RAPID-09 (CER-06): the certificate verdict comes from the shared rule ──
+    if (allQuizIds.length > 0) {
+      const { data: attemptRows } = await supabase.from('quiz_attempts').select('quiz_id, score, max_score, passed')
+        .eq('user_id', user.id).in('quiz_id', allQuizIds)
+      const rows = (attemptRows ?? []) as { quiz_id: string; score: number | null; max_score: number | null; passed: boolean | null }[]
+      // Module quizzes keep their stored verdict; the final exam is re-judged below.
+      passedIds    = new Set(rows.filter(a => a.passed === true && a.quiz_id !== exam?.id).map(a => a.quiz_id))
+      examAttempts = rows.filter(a => a.quiz_id === exam?.id)
+    }
+
+    // ── CX-RAPID-09 (CER-06): the certificate step comes from the shared rule ──
+    // The final exam counts as passed only at max(80, passing_score) on the
+    // stored score, never on the stored flag, and module quizzes never stand
+    // between the learner and the exam: they are practice. Access is the
+    // gate's question; this progress only drives the CTA when it allowed entry.
     const certificate = evaluateCertificateEligibility({
       hasAccess:        true,
       totalLessons:     allLessonIds.length,
       completedLessons: allLessonIds.filter(id => completedSet.has(id)).length,
       finalExam:        exam ? { id: exam.id, passingScore: exam.passing_score ?? null } : null,
-      attempts:         rows.filter(a => a.quiz_id === exam?.id).map(a => ({ score: a.score, maxScore: a.max_score })),
+      attempts:         examAttempts.map(a => ({ score: a.score, maxScore: a.max_score })),
     })
     if (exam && certificate.examPassed) passedIds.add(exam.id)
 
-    // ── CX-RAPID-09 (S2-10 / S2-17): one progress rule, one resume rule ──
-    const progression = summariseProgression({
-      lessonIds: allLessonIds, completedLessonIds: completedSet,
-      moduleQuizIds: Array.from(moduleQuizByModule.values()), finalExamId: exam?.id ?? null, passedQuizIds: passedIds,
-    })
-    const entry = resolveCourseEntry({
-      courseSlug: slug, modules: modules as any, completedLessonIds: completedSet,
-      opens: lessonOpensFromResult(opensResult), moduleQuizByModule,
-      finalExamId: exam?.id ?? null, passedQuizIds: passedIds,
-    })
-    let nextStep: CourseProgress['nextStep'] =
-      entry.kind === 'module-quiz' ? 'quiz'
-      : entry.kind === 'final-exam' ? 'final-exam'
-      : entry.kind === 'certificate' ? 'certificate'
-      : 'lesson'
-    let continueUrl = entry.href
-    if (nextStep === 'certificate') {
-      if (!certificate.offersCertificate) {
-        // A course without a final exam issues no certificate (CER-06).
-        nextStep = 'done'; continueUrl = learnEntryHref(slug, modules)
-      } else if (certificateId) {
-        continueUrl = `/certificates/${certificateId}`
+    const completedLessons = completedSet.size
+    const totalSteps    = allLessonIds.length + allQuizIds.length
+    const completedSteps = completedLessons + allQuizIds.filter(id => passedIds.has(id)).length
+    const percentage    = totalSteps > 0 ? Math.round((completedSteps / totalSteps) * 100) : 0
+
+    let continueUrl: string = lessonHrefFallback
+    let nextStep: CourseProgress['nextStep'] = 'lesson'
+
+    if (allLessonIds.every(id => completedSet.has(id))) {
+      const pendingModQuiz = modQuizzes.find(q => !passedIds.has(q.id))
+      if (certificate.offersCertificate && !certificate.examPassed) {
+        continueUrl = `/learn/${slug}/final-exam`; nextStep = 'final-exam'
+      } else if (certificate.offersCertificate) {
+        continueUrl = certificateId ? `/certificates/${certificateId}` : `/certificate/${slug}`; nextStep = 'certificate'
+      } else if (pendingModQuiz) {
+        continueUrl = `/learn/${slug}/${pendingModQuiz.module_id}/quiz`; nextStep = 'quiz'
+      } else {
+        nextStep = 'done'
       }
+    } else {
+      const first = allLessonPairs.find(x => !completedSet.has(x.lessonId))
+      if (first) continueUrl = `/learn/${slug}/${first.moduleId}/${first.lessonId}`
     }
 
-    enrolledProgress = {
-      completedLessons: progression.lessons.completed,
-      totalLessons:     progression.lessons.total,
-      completedSteps:   progression.lessons.completed,
-      totalSteps:       progression.lessons.total,
-      percentage:       progression.lessons.percent,
-      continueUrl,
-      nextStep,
-      progression,
-      certificate,
-      certificateId,
-    }
+    enrolledProgress = { completedLessons, totalLessons: allLessonIds.length, completedSteps, totalSteps, percentage, continueUrl, nextStep, certificate, certificateId }
   }
 
   const totalLessons   = modules.reduce((n: number, m: typeof COURSE_MODULES[number]) => n + m.lessons.length, 0)
@@ -412,14 +383,7 @@ export default async function CourseDetailPage({ params }: Props) {
    * first draft writing it as two literals -- changing one left the other
    * still saying the opposite.
    */
-  //
-  // S2-05: it said « Inscription bientôt disponible », shown beside the button
-  // to logged-out visitors. Registration has been open since XPA-6A and sales
-  // since launch, so a guest is never told that again: a guest's way in is to
-  // create an account, whatever the checkout audience. The note now names the
-  // one thing that can still be pending, for a signed-in learner whom the
-  // checkout does not admit yet: buying online.
-  const PURCHASE_UNAVAILABLE_NOTE = 'Achat en ligne bientôt disponible'
+  const PURCHASE_UNAVAILABLE_NOTE = 'Inscription bientôt disponible'
 
   /** The CTA label for a visitor without access. Never promises what the gate refuses. */
   const accessRequestLabel = !user
@@ -427,12 +391,6 @@ export default async function CourseDetailPage({ params }: Props) {
     : paidPurchaseAvailable
       ? (ctaAccess.reason === 'access_ended' ? 'Renouveler mon accès (6 mois)' : COURSE_COPY.enrollment_cta)
       : PURCHASE_UNAVAILABLE_NOTE
-
-  // CON-08: « Certificat inclus » only where the course leads to a certificate.
-  const certificateNote = features.certificate ? ['Certificat inclus'] : []
-  const freeCaption = ['Formation gratuite', ...certificateNote, 'Compte requis'].join(' · ')
-  const paidCaption = [formatPrice(price, currency), 'Accès 6 mois', ...certificateNote].join(' · ')
-  const included = includedItems({ modules: modules.length, lessons: totalLessons, features, isFree })
 
   /**
    * CAT-02 — may we offer the progress-aware CTA ("Continuer la formation",
@@ -527,8 +485,7 @@ export default async function CourseDetailPage({ params }: Props) {
                     Acc&egrave;s actif
                   </span>
                 ) : isFree ? (
-                  // S2-18: charter colours (orange, dark text), not green.
-                  <span className="bg-secondary text-footer text-xs font-bold px-3 py-1 rounded-full">
+                  <span className="bg-green-100 text-green-700 text-xs font-bold px-3 py-1 rounded-full">
                     Formation gratuite
                   </span>
                 ) : (
@@ -550,7 +507,7 @@ export default async function CourseDetailPage({ params }: Props) {
               <div className="flex flex-wrap gap-x-5 gap-y-2 text-sm text-cx-gray">
                 <span className="flex items-center gap-1.5">
                   <Clock className="w-4 h-4 text-primary/70 shrink-0" />
-                  {durationLabel(durationHours)} de contenu
+                  {durationHours}h de contenu
                 </span>
                 <span className="flex items-center gap-1.5">
                   <BookOpen className="w-4 h-4 text-primary/70 shrink-0" />
@@ -560,12 +517,10 @@ export default async function CourseDetailPage({ params }: Props) {
                   <Users className="w-4 h-4 text-primary/70 shrink-0" />
                   {totalLessons} leçons
                 </span>
-                {features.certificate && (
-                  <span className="flex items-center gap-1.5">
-                    <Award className="w-4 h-4 text-primary/70 shrink-0" />
-                    Certificat inclus
-                  </span>
-                )}
+                <span className="flex items-center gap-1.5">
+                  <Award className="w-4 h-4 text-primary/70 shrink-0" />
+                  Certificat inclus
+                </span>
               </div>
 
               {/* CTAs */}
@@ -641,12 +596,12 @@ export default async function CourseDetailPage({ params }: Props) {
                   {isFree ? (
                     <>
                       <CheckCircle className="w-3.5 h-3.5 text-success shrink-0" />
-                      {freeCaption}
+                      Formation gratuite · Certificat inclus · Compte requis
                     </>
                   ) : (
                     <>
                       <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
-                      {paidCaption}
+                      {formatPrice(price, currency)} · Accès 6 mois · Certificat inclus
                     </>
                   )}
                 </p>
@@ -673,23 +628,31 @@ export default async function CourseDetailPage({ params }: Props) {
               {/* Enrolled progress card */}
               {isEnrolled && enrolledProgress && enrolledProgress.totalSteps > 0 && (
                 <div className="bg-white rounded-xl border border-black/[0.06] p-4 mt-1">
-                  <CourseProgressSummary
-                    title="Ma progression"
-                    progression={enrolledProgress.progression}
-                    /* The certificate slot: the shared rule's verdict, never
-                       recomputed here (CER-06). */
-                    certificate={enrolledProgress.certificate.offersCertificate ? (
-                      <p className={`text-xs font-semibold mt-1 ${
-                        enrolledProgress.certificateId || enrolledProgress.certificate.eligible ? 'text-success' : 'text-amber-700'
+                  <div className="flex items-center justify-between mb-2">
+                    <span className="text-xs font-bold text-dark">Ma progression</span>
+                    <span className="text-sm font-extrabold text-primary">{enrolledProgress.percentage}%</span>
+                  </div>
+                  <div className="cx-progress-bar mb-2.5">
+                    <div className="cx-progress-bar-fill" style={{ width: `${enrolledProgress.percentage}%` }} />
+                  </div>
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                    <span className="text-xs text-cx-gray">
+                      {enrolledProgress.completedLessons} / {enrolledProgress.totalLessons} leçon{enrolledProgress.totalLessons !== 1 ? 's' : ''}
+                    </span>
+                    {enrolledProgress.nextStep !== 'lesson' && enrolledProgress.nextStep !== 'done' && (
+                      <span className={`text-xs font-semibold ${
+                        enrolledProgress.nextStep === 'quiz'       ? 'text-secondary'
+                        : enrolledProgress.nextStep === 'final-exam' ? 'text-amber-600'
+                        : 'text-success'
                       }`}>
-                        {enrolledProgress.certificateId ? 'Certificat obtenu'
-                          : enrolledProgress.certificate.eligible ? 'Prêt pour le certificat'
-                          : enrolledProgress.nextStep === 'final-exam'
-                            ? (enrolledProgress.certificate.messages.find(m => m.startsWith('Examen final')) ?? 'Examen final à réussir')
-                            : 'Certificat : toutes les leçons et l’examen final requis'}
-                      </p>
-                    ) : null}
-                  />
+                        {enrolledProgress.nextStep === 'quiz'       ? '→ Quiz du module (facultatif)'
+                        : enrolledProgress.nextStep === 'final-exam'
+                          ? `→ ${enrolledProgress.certificate.messages.find(m => m.startsWith('Examen final')) ?? 'Examen final à réussir'}`
+                        : enrolledProgress.certificateId ? '→ Certificat obtenu'
+                        : '→ Prêt pour le certificat'}
+                      </span>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
@@ -707,7 +670,7 @@ export default async function CourseDetailPage({ params }: Props) {
                     poster={coverImage ?? undefined}
                   >
                     <source src={introVideoUrl} type="video/mp4" />
-                    Votre navigateur ne peut pas lire cette vidéo.
+                    Your browser does not support the video tag.
                   </video>
                 ) : coverImage ? (
                   <div className="relative w-full h-full">
@@ -724,8 +687,14 @@ export default async function CourseDetailPage({ params }: Props) {
               <div className="bg-white rounded-2xl border border-black/[0.07] p-4">
                 <p className="text-xs font-bold text-cx-gray uppercase tracking-wide mb-3">Ce qui est inclus</p>
                 <div className="grid grid-cols-2 gap-y-2 gap-x-2">
-                  {/* CON-08: each line is a fact of this course (lib/catalogue/course-features). */}
-                  {included.map(item => (
+                  {[
+                    `${modules.length} modules complets`,
+                    `${totalLessons} leçons`,
+                    'Quiz par module',
+                    'Certificat de réussite',
+                    'Accès mobile & desktop',
+                    isFree ? 'Accès sans limite de durée' : 'Accès 6 mois',
+                  ].map(item => (
                     <div key={item} className="flex items-center gap-1.5">
                       <CheckCircle className="w-3.5 h-3.5 text-success shrink-0" />
                       <span className="text-xs text-cx-gray">{item}</span>
@@ -740,7 +709,7 @@ export default async function CourseDetailPage({ params }: Props) {
                       could not discover what any course costs. */}
                   {isFree ? (
                     <div className="flex items-baseline gap-2">
-                      <span className="text-sm font-extrabold px-2.5 py-0.5 rounded-full bg-secondary text-footer">Gratuit</span>
+                      <span className="text-lg font-extrabold text-success">Gratuit</span>
                       <span className="text-xs text-cx-gray">Acc&egrave;s sans limite de dur&eacute;e</span>
                     </div>
                   ) : (
@@ -749,9 +718,8 @@ export default async function CourseDetailPage({ params }: Props) {
                         <span className="text-lg font-extrabold text-dark">{formatPrice(price, currency)}</span>
                         <span className="text-xs text-cx-gray">Accès complet 6 mois</span>
                       </div>
-                      {/* PAI-01: only the methods PayTech actually offers; card is not one. */}
                       <div className="flex flex-wrap gap-1.5">
-                        {CUSTOMER_PAYMENT_METHODS.map(m => (
+                        {['🟠 Orange Money', '🔵 Wave', '💳 Carte'].map(m => (
                           <span key={m} className="text-xs px-2 py-0.5 bg-light rounded-full text-cx-gray">{m}</span>
                         ))}
                       </div>
@@ -910,14 +878,12 @@ export default async function CourseDetailPage({ params }: Props) {
                 by what they actually need to know. */}
             <p className="text-sm text-cx-gray mb-5">
               {ctaAccess.allowed
-                ? ['Votre accès est actif', ...(features.certificate ? ['Certificat de réussite inclus'] : [])].join(' · ')
+                ? 'Votre accès est actif · Certificat de réussite inclus'
                 : isFree
-                ? freeCaption
+                ? 'Formation gratuite · Certificat inclus · Compte requis'
                 : paidPurchaseAvailable
                 ? `${formatPrice(price, currency)} · Accès immédiat après paiement`
-                : user
-                ? `${paidCaption} · ${PURCHASE_UNAVAILABLE_NOTE}`
-                : paidCaption}
+                : `${formatPrice(price, currency)} · Accès 6 mois · ${PURCHASE_UNAVAILABLE_NOTE}`}
             </p>
             {mayContinue ? (
               <Link

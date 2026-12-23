@@ -43,7 +43,6 @@
  * interleave at STATEMENT granularity).
  */
 import { tickedCheckoutConsent } from '@/lib/legal/checkout-consent'
-import { SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -10280,13 +10279,11 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
         expect((await asSuper(`select count(*)::int as n from public.payments where user_id = $1`, [L1]))[0].n).toBe(0)
       })
 
-      // The numbers themselves are pinned in xp-launch-final-11-legal-checkout; here
-      // the order must carry whatever version the checkout currently offers.
-      it('a course order records the current CGU and CGV versions, the two requests, and the SERVER time of acceptance', async () => {
+      it('a course order records CGU 1.0 and CGV 1.0, the two requests, and the SERVER time of acceptance', async () => {
         const token = await startAndToken(user(L1), ids['C1-F1'])
         const { legal, recent } = await legalOf(token)
         expect(legal).toEqual({
-          cgu: TERMS_VERSION, cgv: SALES_TERMS_VERSION, acceptedAt: expect.any(String),
+          cgu: '1.0', cgv: '1.0', acceptedAt: expect.any(String),
           immediateAccessRequested: true, adultOrGuardianCertified: true,
         })
         expect(recent).toBe(true)
@@ -10295,7 +10292,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
       it('a pack order records them too, beside the pack it bought', async () => {
         const token = await packToken(user(L1), 'PACK-MANAGER')
         const { legal } = await legalOf(token)
-        expect(legal).toMatchObject({ cgu: TERMS_VERSION, cgv: SALES_TERMS_VERSION, immediateAccessRequested: true, adultOrGuardianCertified: true })
+        expect(legal).toMatchObject({ cgu: '1.0', cgv: '1.0', immediateAccessRequested: true, adultOrGuardianCertified: true })
         const row = await rowFor(token)
         expect((await asSuper(`select metadata -> 'pack' ->> 'code' as code from public.payments where id = $1`, [row.id]))[0].code).toBe('PACK-MANAGER')
       })
@@ -10309,7 +10306,7 @@ describe('XP-PAYTECH-04 — PayTech journey on a real PostgreSQL engine', () => 
         const row = await rowFor(token)
         const title = (await asSuper(`select title from public.courses where id = $1`, [ids['C1-F1']]))[0].title
         expect(mail.to).toBe('l1@example.test')
-        expect(mail.data).toMatchObject({ productTitle: title, packCourses: [], reference: row.reference, acceptedTerms: `CGU ${TERMS_VERSION} et CGV ${SALES_TERMS_VERSION}` })
+        expect(mail.data).toMatchObject({ productTitle: title, packCourses: [], reference: row.reference, acceptedTerms: 'CGU 1.0 et CGV 1.0' })
         expect(String(mail.data.amount).replace(/\D/g, '')).toBe('9900')
         expect(mail.data.accessEndsOn).toMatch(/\d{4}$/)
         expect(String(mail.data.dashboardUrl)).toMatch(/\/dashboard$/)

@@ -66,7 +66,7 @@ export default function AboutPage() {
             <div className="grid gap-4">
               {[
                 { icon: Monitor,  title: 'Cours 100% en ligne',    desc: "Accessibles à tout moment, depuis n'importe quel appareil." },
-                { icon: Award,    title: 'Certificat inclus',       desc: 'Obtenez un certificat de réussite à la fin des formations qui en délivrent un.' },
+                { icon: Award,    title: 'Certificat inclus',       desc: 'Obtenez une reconnaissance officielle à la fin de votre parcours.' },
                 { icon: Users,    title: 'Adapté au terrain local', desc: 'Cas réels issus du contexte sénégalais et ouest-africain.' },
                 { icon: BookOpen, title: 'Mises à jour continues',  desc: 'Contenu enrichi régulièrement par des experts CX.' },
               ].map(({ icon: Icon, title, desc }) => (

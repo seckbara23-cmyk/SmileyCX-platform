@@ -15,7 +15,7 @@ export default function UserSearchBar({ defaultValue = '' }: { defaultValue?: st
       <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400 pointer-events-none" />
       <input
         type="text"
-        placeholder="Nom, e-mail, référence de commande ou formation…"
+        placeholder="Rechercher par nom ou email…"
         defaultValue={defaultValue}
         onChange={e => {
           const params = new URLSearchParams(searchParams.toString())

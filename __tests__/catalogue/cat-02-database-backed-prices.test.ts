@@ -230,10 +230,7 @@ describe('CAT-02 · 5. the CTA cannot promise what the gate refuses', () => {
     // XP-PAYTECH-P2: asked for THIS visitor, so a pilot audience applies here too.
     expect(code).toMatch(/paidPurchaseAvailable\s*=\s*paytechCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
     expect(code).toMatch(/paidPurchaseAvailable[\s\S]{0,160}\/checkout\?course=/)
-    // CX-RAPID-09 S2-05: the pending note names the purchase, never registration,
-    // which has been open since XPA-6A (and a guest never reads it at all).
-    expect(code).toMatch(/Achat en ligne bient[oô]t disponible/)
-    expect(code).not.toMatch(/Inscription bient[oô]t disponible/)
+    expect(code).toMatch(/Inscription bient[oô]t disponible/)
   })
 
   it('a guest is sent to log in, returning to the lesson', () => {
@@ -314,7 +311,7 @@ describe('CAT-02 · 6. SECURITY: presentation stayed presentation', () => {
   it('no migration was added and 062 is byte-identical', () => {
     const migs = readdirSync(join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql'))
     // XP-PAYTECH-04 authored 063 (the payment state machine); it is admitted by name.
-    expect(migs).toHaveLength(70)  // XP-PAYTECH-P7 authored 067, CX-RAPID-09 authored 069 (certificate eligibility), admitted by name
+    expect(migs).toHaveLength(66)  // XP-PAYTECH-P7 authored 067, CX-RAPID-09 authored 069 (certificate eligibility), admitted by name
     expect(migs).toContain('067_commercial_price_audit.sql')
     expect(migs).toContain('069_certificate_eligibility.sql')
     expect(migs).toContain('063_payment_state_machine.sql')

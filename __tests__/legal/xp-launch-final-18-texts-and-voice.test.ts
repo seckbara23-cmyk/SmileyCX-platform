@@ -69,19 +69,15 @@ describe('voice practice: no text promises it as a present feature', () => {
   })
 })
 
-// CX-RAPID-09 CAT-06 replaced the commercial name « XP Client Consulting »
-// (XP-LAUNCH-FINAL-19) with XP Client Academy, as the client's reference legal
-// notice gives it. The certificate issuer name is the certificates workstream's
-// (CER-02) and is no longer pinned here.
-describe('identity: XP CLIENT SUARL is the entity, XP Client Academy its commercial name (CAT-06)', () => {
-  it('the CGU and the legal notice name the entity with its registration and the commercial name', async () => {
+describe('identity: XP CLIENT SUARL is the entity, XP Client Consulting its brand (XP-LAUNCH-FINAL-19)', () => {
+  it('the CGU and the legal notice name the entity with its registration and the brand as commercial name', async () => {
     const { LEGAL_NOTICE } = await import('@/lib/legal/documents')
     for (const s of [section(CGU, 'article-1'), section(LEGAL_NOTICE, 'editeur')]) {
       expect(s).toContain('XP CLIENT')
       expect(s).toContain('SUARL')
       expect(s).toContain('SN.DKR.2026.B.38780')
-      expect(s).toContain('Nom commercial : XP Client Academy')
-      expect(s).not.toContain('XP Client Consulting')
+      expect(s).toContain('Nom commercial : XP Client Consulting')
+      expect(s).not.toContain('Nom commercial : XP Client Academy')
     }
   })
 
@@ -89,7 +85,7 @@ describe('identity: XP CLIENT SUARL is the entity, XP Client Academy its commerc
   // as issuer. The footer and metadata keep the commercial brand.
   it('the footer shows the brand beside the entity; certificates name XP Client Academy as issuer', async () => {
     const brand = await import('@/lib/brand')
-    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Academy')
+    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Consulting')
     expect(brand.BRAND_LEGAL_ENTITY).toBe('XP CLIENT SUARL')
     expect(brand.CERTIFICATE_ISSUER_NAME).toBe('XP Client Academy')
     expect(read('components/layout/Footer.tsx')).toContain('© {year} {BRAND_LEGAL_NAME} — {BRAND_LEGAL_ENTITY}.')
@@ -101,35 +97,26 @@ describe('identity: XP CLIENT SUARL is the entity, XP Client Academy its commerc
 describe('voice practice is closed in code, whatever the environment says', () => {
   afterEach(() => { vi.unstubAllEnvs(); vi.resetModules() })
 
-  it('XP-VOICE-FIX-01: the env flag alone opens nothing; the published legal texts version is required too', async () => {
+  it('the legal conditions are not built, so the switch is off even with the env flag on', async () => {
     vi.stubEnv('NEXT_PUBLIC_AI_VOICE_ENABLED', 'true')
     vi.resetModules()
     const flags = await import('@/lib/ai/flags')
     expect(flags.AI_VOICE_ENABLED).toBe(true)
-    expect(flags.VOICE_LEGAL_TEXTS_PUBLISHED).toBe(false)
+    expect(flags.VOICE_LEGAL_CONDITIONS_BUILT).toBe(false)
     expect(flags.VOICE_PRACTICE_OPEN).toBe(false)
   })
 
   it('the lesson page consults only the closed switch', () => {
     const page = read('app/(learn)/learn/[courseSlug]/[moduleId]/[lessonId]/page.tsx')
-    // XP-F2-04: the page asks the server only when voice is open, or on a build made for a restricted UAT.
-    expect(page).toContain('VOICE_LESSON_PROBE')
+    expect(page).toContain('VOICE_PRACTICE_OPEN')
     expect(page).not.toMatch(/\bAI_VOICE_ENABLED\b/)
-    expect(read('lib/ai/flags.ts')).toContain('export const VOICE_LESSON_PROBE = VOICE_PRACTICE_OPEN || VOICE_UAT_CLIENT_PROBE')
-  })
-
-  it('without the UAT build flag, the page does not even ask', async () => {
-    vi.stubEnv('NEXT_PUBLIC_AI_VOICE_ENABLED', 'true')
-    vi.stubEnv('NEXT_PUBLIC_VOICE_UAT', '')
-    vi.resetModules()
-    expect((await import('@/lib/ai/flags')).VOICE_LESSON_PROBE).toBe(false)
   })
 
   it('both actions that open a voice session refuse first, before any identity or provider call', () => {
     const src = read('app/actions/ai-practice.ts')
     for (const fn of ['createAiSession', 'startVoiceSession']) {
       const body = src.slice(src.indexOf(`export async function ${fn}(`))
-      const guard = body.indexOf("=== 'closed') return")
+      const guard = body.indexOf('if (!VOICE_PRACTICE_OPEN) return')
       expect(guard, fn).toBeGreaterThan(-1)
       expect(guard, fn).toBeLessThan(body.indexOf('createClient()'))
       expect(guard, fn).toBeLessThan(body.indexOf('safeParse('))

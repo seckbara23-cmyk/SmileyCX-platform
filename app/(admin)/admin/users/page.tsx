@@ -3,8 +3,6 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
 import { Users, Shield, User, BookOpen, Award, GraduationCap } from 'lucide-react'
 import UserSearchBar from './UserSearchBar'
-import { normaliseSearchTerm, searchLearnerIds } from '@/lib/admin/search'
-import { ordersByUser } from '@/lib/admin/customer-evidence'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Admin — Utilisateurs' }
@@ -26,9 +24,7 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
 
   await requirePlatformAdmin()
   const supabase = createAdminClient()
-  // CX-RAPID-09 ADM-01: matched in the database (name, e-mail, order reference,
-  // course or pack), not by substring over the rows already on the page.
-  const q = normaliseSearchTerm(searchParams?.q)
+  const q = searchParams?.q?.trim().toLowerCase() ?? ''
 
   // Fetch all data in parallel
   const [
@@ -36,18 +32,12 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
     { data: allEnrollments },
     { data: allCerts },
     { data: progressRows },
-    { data: paymentRows },
-    found,
   ] = await Promise.all([
     supabase.from('profiles').select('id, email, full_name, platform_role, created_at').order('created_at', { ascending: false }),
     supabase.from('enrollments').select('user_id, status').eq('status', 'active'),
     supabase.from('certificates').select('user_id'),
     supabase.from('course_progress_view').select('user_id, percentage'),
-    // PAI-07: every payment row is an order with its own reference.
-    supabase.from('payments').select('user_id, status'),
-    q ? searchLearnerIds(supabase, q) : Promise.resolve(null),
   ])
-  const ordersOf = ordersByUser(paymentRows ?? [])
 
   // Aggregate per user
   const enrollCountByUser: Record<string, number> = {}
@@ -68,8 +58,13 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
   }
 
   // Filter by search
-  const matched = found ? new Set(found.ids) : null
-  const users = (allUsers ?? []).filter(u => !matched || matched.has(u.id))
+  const users = (allUsers ?? []).filter(u => {
+    if (!q) return true
+    return (
+      u.full_name?.toLowerCase().includes(q) ||
+      u.email?.toLowerCase().includes(q)
+    )
+  })
 
   const learnerCount = (allUsers ?? []).filter(u => u.platform_role === 'user' || !u.platform_role).length
 
@@ -95,11 +90,6 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
 
       {/* Search */}
       <UserSearchBar defaultValue={searchParams?.q ?? ''} />
-      {found?.failed && (
-        <p role="alert" className="text-xs text-red-600">
-          Une partie de la recherche n&apos;a pas pu être effectuée : le résultat peut être incomplet.
-        </p>
-      )}
 
       {/* Table */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm overflow-hidden">
@@ -111,14 +101,13 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
         ) : (
           <>
             {/* Desktop header */}
-            <div className="hidden lg:grid lg:grid-cols-[1fr_180px_90px_80px_80px_80px_90px_80px] gap-3 px-5 py-3 bg-gray-50 text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100">
+            <div className="hidden lg:grid lg:grid-cols-[1fr_180px_90px_80px_80px_80px_80px] gap-3 px-5 py-3 bg-gray-50 text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100">
               <span>Utilisateur</span>
               <span>Email</span>
               <span>Rôle</span>
               <span className="text-center">Inscrits</span>
               <span className="text-center">Terminés</span>
               <span className="text-center">Certifs</span>
-              <span className="text-center">Commandes</span>
               <span>Actions</span>
             </div>
 
@@ -127,13 +116,12 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
                 const enrolled  = enrollCountByUser[u.id]  ?? 0
                 const completed = completedByUser[u.id]    ?? 0
                 const certs     = certCountByUser[u.id]    ?? 0
-                const orders    = ordersOf.get(u.id) ?? { total: 0, completed: 0 }
 
                 return (
                   <div key={u.id} className="hover:bg-gray-50/60 transition-colors">
 
                     {/* Desktop row */}
-                    <div className="hidden lg:grid lg:grid-cols-[1fr_180px_90px_80px_80px_80px_90px_80px] gap-3 px-5 py-3.5 items-center">
+                    <div className="hidden lg:grid lg:grid-cols-[1fr_180px_90px_80px_80px_80px_80px] gap-3 px-5 py-3.5 items-center">
                       <div className="flex items-center gap-3 min-w-0">
                         <div className="w-8 h-8 rounded-full bg-gradient-to-br from-primary/60 to-secondary/60 flex items-center justify-center text-white text-xs font-bold shrink-0">
                           {(u.full_name || u.email || '?').charAt(0).toUpperCase()}
@@ -160,10 +148,6 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
                           {certs}
                         </span>
                       </div>
-                      <div className="text-center" title={`${orders.total} commande(s), ${orders.completed} payée(s)`}>
-                        <span className="text-sm font-bold text-gray-700">{orders.total}</span>
-                        <span className="block text-[10px] text-gray-400">{orders.completed} payée{orders.completed !== 1 ? 's' : ''}</span>
-                      </div>
                       <Link href={`/admin/users/${u.id}`} className="text-xs text-primary font-semibold hover:underline">
                         Voir →
                       </Link>
@@ -183,8 +167,6 @@ export default async function AdminUsersPage({ searchParams: searchParamsPromise
                           <span className="text-xs text-success">{completed} terminé{completed !== 1 ? 's' : ''}</span>
                           <span className="text-gray-300">·</span>
                           <span className="text-xs text-amber-600">{certs} cert{certs !== 1 ? 's' : ''}</span>
-                          <span className="text-gray-300">·</span>
-                          <span className="text-xs text-gray-600">{orders.total} commande{orders.total !== 1 ? 's' : ''} ({orders.completed} payée{orders.completed !== 1 ? 's' : ''})</span>
                         </div>
                       </div>
                       <div className="flex flex-col items-end gap-1 shrink-0">

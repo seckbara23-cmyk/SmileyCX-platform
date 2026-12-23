@@ -146,8 +146,7 @@ describe('XP-LAUNCH-FINAL-08 · the three commercial offers (V4 §17)', () => {
   it('appears on the home page and under the catalogue; individual courses stay purchasable', () => {
     expect(code('app/page.tsx')).toMatch(/<CommercialOffers \/>/)
     expect(code('app/(public)/courses/page.tsx')).toMatch(/<CommercialOffers \/>/)
-    // CX-RAPID-09 ACC-06: the published courses, followed by the ones to come.
-    expect(code('app/(public)/courses/page.tsx')).toMatch(/<CoursesView courses=\{withUpcomingCourses\(courses\)\} \/>/)
+    expect(code('app/(public)/courses/page.tsx')).toMatch(/<CoursesView courses=\{courses\} \/>/)
   })
 
   it('pack prices and contents come from the database: nothing in the code hardcodes them', () => {
@@ -278,8 +277,7 @@ describe('XP-LAUNCH-FINAL-08 · six months, said everywhere (decision D1)', () =
   it('the course page and the course checkout say six months; the free course has no end date', () => {
     const page = read('app/(public)/courses/[slug]/page.tsx')
     expect(page).toMatch(/Accès 6 mois/)
-    // CX-RAPID-09 CON-08 moved « Ce qui est inclus » into lib/catalogue/course-features.
-    expect(read('lib/catalogue/course-features.ts')).toMatch(/isFree \? 'Accès sans limite de durée' : 'Accès 6 mois'/)
+    expect(page).toMatch(/isFree \? 'Accès sans limite de durée' : 'Accès 6 mois'/)
     expect(page).toMatch(/Renouveler mon accès \(6 mois\)/)
     const checkout = read('app/(platform)/checkout/page.tsx')
     expect(checkout).toMatch(/Accès 6 mois/)

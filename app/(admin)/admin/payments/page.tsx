@@ -11,8 +11,6 @@ import { paytechProcessingAvailability } from '@/lib/payments/providers'
 import { ownerEmails } from '@/lib/auth/owner-email'
 import { verifyPaytechPayment, closeUnpaidPaytechPayment } from './reconcile-actions'
 import ExceptionQueue, { SweepHealth } from './ExceptionQueue'
-import { normaliseSearchTerm, searchPaymentIds } from '@/lib/admin/search'
-import PaymentSearchForm from './PaymentSearchForm'
 import type { Metadata } from 'next'
 
 // PAY-2C-0. `activateEnrollment` is deliberately NOT imported: it marked a
@@ -118,11 +116,10 @@ const NOTICE: Record<string, string> = {
   invalid:                  'Demande invalide.',
 }
 
-interface Props { searchParams?: Promise<{ filter?: string; notice?: string; q?: string }> }
+interface Props { searchParams?: Promise<{ filter?: string; notice?: string }> }
 
 interface PaymentRow {
   id: string
-  user_id?: string | null
   amount: number | string
   currency: string
   method: string
@@ -160,24 +157,17 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
       ?? (params.notice.startsWith('exception_refused_') ? 'Décision refusée. Rien n’a été modifié. Réessayez.' : null)
     : null
   const supabase = createAdminClient()
-  // CX-RAPID-09 ADM-01: search the whole table, not the newest rows on screen.
-  const q = exceptionsOnly ? null : normaliseSearchTerm(params.q)
-  const found = q ? await searchPaymentIds(supabase, q) : null
-  const COLUMNS = 'id, user_id, amount, currency, method, status, reference, provider, provider_mode, failure_reason, last_ipn_at, created_at, completed_at, profiles(full_name, email), courses(title), course_packs(title)'
-  const { data: matchedRows } = found && found.ids.length > 0
-    ? await supabase.from('payments').select(COLUMNS).in('id', found.ids.slice(0, 200)).order('created_at', { ascending: false })
-    : { data: [] }
 
   const { data } = await supabase
     .from('payments')
-    .select(COLUMNS)
+    .select('id, amount, currency, method, status, reference, provider, provider_mode, failure_reason, last_ipn_at, created_at, completed_at, profiles(full_name, email), courses(title), course_packs(title)')
     .order('created_at', { ascending: false })
     .limit(200)
 
   // The newest 200 can leave out an attempt still in flight, and it can only be closed from here.
   const { data: oldestInFlight } = await supabase
     .from('payments')
-    .select(COLUMNS)
+    .select('id, amount, currency, method, status, reference, provider, provider_mode, failure_reason, last_ipn_at, created_at, completed_at, profiles(full_name, email), courses(title), course_packs(title)')
     .eq('provider', 'paytech')
     .in('status', ['pending', 'processing'])
     .order('created_at', { ascending: true })
@@ -209,10 +199,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
   const shown = new Set(newest.map(p => p.id))
   const all = [...newest, ...((oldestInFlight ?? []) as unknown as PaymentRow[]).filter(p => !shown.has(p.id))]
   const toReconcile = all.filter(p => needsReconciliation(p, now))
-  const searched = found ? (matchedRows ?? []) as unknown as PaymentRow[] : null
-  const payments = searched
-    ? (reconcileOnly ? searched.filter(p => needsReconciliation(p, now)) : searched)
-    : reconcileOnly ? toReconcile : all.slice(0, 100)
+  const payments = reconcileOnly ? toReconcile : all.slice(0, 100)
 
   return (
     <div className="p-4 sm:p-6 max-w-7xl mx-auto space-y-6">
@@ -231,15 +218,6 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
               Anomalies ({openExceptions ?? '?'})
             </Link>
           </div>
-          {!exceptionsOnly && (
-            <PaymentSearchForm defaultValue={params.q ?? ''} reconcileOnly={reconcileOnly} active={q !== null} />
-          )}
-          {q && (
-            <p className="mt-1 text-xs text-gray-500">
-              {payments.length} commande(s) pour « {q} »{found && found.ids.length > 200 ? ' (200 premières)' : ''}
-              {found?.failed && <span className="text-red-600"> · recherche partielle : un critère n’a pas pu être lu</span>}
-            </p>
-          )}
         </div>
         <div className="text-right">
           <p className="text-2xl font-extrabold text-gray-900">{totalRevenue.toLocaleString('fr-FR')} FCFA</p>
@@ -306,14 +284,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                 return (
                   <tr key={p.id} className="align-top hover:bg-gray-50/60">
                     <td className="px-4 py-3">
-                      {p.user_id ? (
-                        <Link href={`/admin/users/${p.user_id}`} className="font-medium text-gray-800 hover:underline">
-                          {p.profiles?.full_name || p.profiles?.email || '—'}
-                        </Link>
-                      ) : (
-                        <p className="font-medium text-gray-800">{p.profiles?.full_name || p.profiles?.email || '—'}</p>
-                      )}
-                      {p.profiles?.full_name && p.profiles?.email && <p className="text-xs text-gray-400">{p.profiles.email}</p>}
+                      <p className="font-medium text-gray-800">{p.profiles?.full_name || p.profiles?.email || '—'}</p>
                       <p className="text-xs text-gray-400 font-mono">{p.reference}</p>
                     </td>
                     <td className="px-4 py-3 text-gray-600">{p.courses?.title || p.course_packs?.title || '—'}</td>

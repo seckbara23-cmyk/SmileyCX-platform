@@ -9,7 +9,7 @@ import { canOpenCourse } from '@/app/actions/course-access'
 // UAT-ACCESS-01: FREE_ACCESS_MODE is deliberately no longer imported here.
 // It was an access authority in this file and must never be one again.
 import { PILOT_MODE } from '@/lib/pilot'
-import { resolveAutoAdvanceTarget, resolveNextStep, type AdvanceTarget, type NextStepInput } from '@/lib/learn/auto-advance'
+import { resolveAutoAdvanceTarget, type AdvanceTarget } from '@/lib/learn/auto-advance'
 import { lessonAssetSrcFromSource } from '@/lib/media/paths'
 import LessonSidebar, { type SidebarModuleRow, type SidebarLessonRow } from '@/components/lms/LessonSidebar'
 import { buildSidebarStructure, buildLessonSequence } from '@/components/lms/sidebarStructure'
@@ -17,15 +17,9 @@ import LessonNavigation, { type NavLesson } from '@/components/lms/LessonNavigat
 import AutoAdvanceBanner from '@/components/lms/AutoAdvanceBanner'
 import ExerciseBlock, { type ExerciseData } from '@/components/lms/ExerciseBlock'
 import VoicePracticeBlock from '@/components/ai/VoicePracticeBlock'
-import VoiceComingSoon from '@/components/ai/VoiceComingSoon'
-import { VOICE_LESSON_PROBE } from '@/lib/ai/flags'
-import { isVoiceMarkedLesson } from '@/lib/voice/limits'
+import { VOICE_PRACTICE_OPEN } from '@/lib/ai/flags'
 import { fetchVoiceScenario, type VoiceScenario } from '@/app/actions/ai-practice'
 import { completeLesson } from '@/app/actions/progress'
-import { useLessonOpenTracking } from '@/components/lms/useLessonOpenTracking'
-import ResumeNotice from '@/components/lms/ResumeNotice'
-import LessonQuizCard from '@/components/lms/LessonQuizCard'
-import { lessonQuizHref } from '@/lib/learn/routes'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 interface LessonRow extends SidebarLessonRow {}
@@ -64,15 +58,12 @@ export default function LessonPlayerPage() {
   // QUIZ-1A: lesson-scoped formative quizzes, keyed by the lesson they hang off.
   // Kept SEPARATE from `modulesWithQuiz` on purpose — that set is the module
   // GATE, and a formative quiz is offered, never gating (Ruling 1).
-  const [lessonQuizzes,    setLessonQuizzes]    = useState<Map<string, { id: string; title: string }>>(new Map())
+  const [lessonQuizzes,    setLessonQuizzes]    = useState<Map<string, string>>(new Map())
   const [attemptedQuizzes, setAttemptedQuizzes] = useState<Set<string>>(new Set())
   const [hasFinalExam,     setHasFinalExam]     = useState(false)
   const [finalExamPassed,  setFinalExamPassed]  = useState(false)
   const [exercises,        setExercises]        = useState<ExerciseData[]>([])
   const [voiceScenario,    setVoiceScenario]    = useState<VoiceScenario | null>(null)
-  // CX-RAPID-09: true once the server has answered (or was never asked), so a 🎤
-  // lesson says « bientôt disponible » only when no exercise is coming.
-  const [voiceSettled,     setVoiceSettled]     = useState(!VOICE_LESSON_PROBE)
   // XPA-8 B-2.6 — set when the server REFUSES a completion the UI had already
   // shown optimistically. Null in the overwhelmingly common case.
   const [completionError,  setCompletionError]  = useState<string | null>(null)
@@ -87,10 +78,6 @@ export default function LessonPlayerPage() {
   const autoCompletedRef = useRef(false)
   const progressRef      = useRef<Record<string, boolean>>({})
   const courseIdRef      = useRef<string | null>(null)
-
-  // CX-RAPID-09 S2-17: record the opening and the paused position, and resume
-  // where the learner left off. Fire-and-forget; see the hook.
-  const tracking = useLessonOpenTracking({ lessonId: lesson?.id ?? null, enabled: userId !== null, videoRef })
 
   // ── Progress persistence helpers ──────────────────────────────────────────
   // Key is scoped to the real course UUID so multiple courses never collide.
@@ -283,38 +270,11 @@ export default function LessonPlayerPage() {
     // a genuine module-scoped quiz still gates its module — but a lesson-scoped
     // quiz never does, and neither gates certification (see
     // lib/learn/assessment.ts).
-    supabase.from('quizzes').select('id, module_id').in('module_id', modIds)
+    supabase.from('quizzes').select('module_id').in('module_id', modIds)
       .then(({ data: modData }) => {
         const gated = new Set<string>()
-        const moduleOfQuiz = new Map<string, string>()
-        ;(modData ?? []).forEach(q => {
-          if (q.module_id) { gated.add(q.module_id as string); moduleOfQuiz.set(q.id as string, q.module_id as string) }
-        })
+        ;(modData ?? []).forEach(q => { if (q.module_id) gated.add(q.module_id as string) })
         setModulesWithQuiz(gated)
-
-        // CX-RAPID-09: a module is validated by a passing attempt on ITS OWN
-        // quiz. This used to read `quiz_attempts.module_id`, and the warm-up was
-        // submitted under its module's id, so passing a 3-question warm-up
-        // marked the whole module validated. Identity, not the operating mode,
-        // decides where the record lives (B-2.6): a signed-in learner's attempts
-        // are in the database, on every device.
-        const modQuizIds = Array.from(moduleOfQuiz.keys())
-        if (!userId) {
-          const validated = new Set<string>()
-          for (const mod of modules) {
-            try {
-              const s = localStorage.getItem(`quiz-${mod.id}`)
-              if (s && JSON.parse(s).passed) validated.add(mod.id)
-            } catch {}
-          }
-          setValidatedModules(validated)
-          return
-        }
-        if (modQuizIds.length === 0) { setValidatedModules(new Set()); return }
-        supabase.from('quiz_attempts').select('quiz_id')
-          .eq('user_id', userId).eq('passed', true).in('quiz_id', modQuizIds)
-          .then(({ data: a }) => setValidatedModules(new Set(
-            (a ?? []).map(x => moduleOfQuiz.get(x.quiz_id as string)).filter((m): m is string => !!m))))
       })
 
     // ── QUIZ-1A: discover LESSON-scoped formative quizzes ──────────────────
@@ -330,23 +290,23 @@ export default function LessonPlayerPage() {
     // A formative quiz must never require a passing score to continue.
     const lessonIds = modules.flatMap(m => (m.lessons ?? []).map(l => l.id))
     if (lessonIds.length > 0) {
-      supabase.from('quizzes').select('id, lesson_id, title')
+      supabase.from('quizzes').select('id, lesson_id')
         .in('lesson_id', lessonIds)
         .is('module_id', null)
         .is('course_id', null)
         .then(({ data: lq }) => {
-          const byLesson = new Map<string, { id: string; title: string }>()
+          const byLesson = new Map<string, string>()
           ;(lq ?? []).forEach(q => {
-            if (q.lesson_id) byLesson.set(q.lesson_id as string, { id: q.id as string, title: (q.title as string) ?? 'Exercice' })
+            if (q.lesson_id) byLesson.set(q.lesson_id as string, q.id as string)
           })
           setLessonQuizzes(byLesson)
 
           // Which of them has this learner already attempted? An attempt — pass
           // or fail — is enough to stop re-offering, so finishing a quiz always
           // resolves forward and lesson -> quiz -> lesson can never cycle.
-          const quizIds = Array.from(byLesson.values()).map(q => q.id)
+          const quizIds = Array.from(byLesson.values())
           if (quizIds.length === 0) return
-          if (!userId) {
+          if (PILOT_MODE) {
             const done = new Set<string>()
             for (const id of quizIds) {
               try { if (localStorage.getItem(`quiz-lesson-${id}`)) done.add(id) } catch {}
@@ -370,7 +330,7 @@ export default function LessonPlayerPage() {
         .then(({ data: fq }) => {
           if (!fq) return
           setHasFinalExam(true)
-          if (!userId) {
+          if (PILOT_MODE) {
             try {
               const s = localStorage.getItem(`final-exam-${courseSlug}`)
               if (s && JSON.parse(s).passed) setFinalExamPassed(true)
@@ -385,6 +345,25 @@ export default function LessonPlayerPage() {
           })
         })
     }
+
+    if (PILOT_MODE) {
+      // For pilot users there are no quiz_attempts rows; read from localStorage instead.
+      const validated = new Set<string>()
+      for (const mod of modules) {
+        try {
+          const s = localStorage.getItem(`quiz-${mod.id}`)
+          if (s && JSON.parse(s).passed) validated.add(mod.id)
+        } catch {}
+      }
+      setValidatedModules(validated)
+      return
+    }
+    supabase.auth.getUser().then(({ data: { user } }) => {
+      if (!user) return
+      supabase.from('quiz_attempts').select('module_id')
+        .eq('user_id', user.id).eq('passed', true).in('module_id', modIds)
+        .then(({ data: a }) => setValidatedModules(new Set((a ?? []).map(x => x.module_id as string))))
+    })
   }, [modules]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Per-lesson reset + exercise load: fires when navigating to a new lesson
@@ -402,10 +381,8 @@ export default function LessonPlayerPage() {
     // Voice Practice: only query when the feature flag is enabled, so lessons
     // without the flag (i.e. production by default) make zero extra requests
     // and render exactly as before. Fails safe to null (no block) on any error.
-    if (VOICE_LESSON_PROBE) {
-      setVoiceSettled(false)
+    if (VOICE_PRACTICE_OPEN) {
       fetchVoiceScenario(lesson.id).then(setVoiceScenario).catch(() => setVoiceScenario(null))
-        .finally(() => setVoiceSettled(true))
     }
 
     supabase
@@ -495,7 +472,6 @@ export default function LessonPlayerPage() {
 
   // ── Video: complete within final 2 s — save progress, suppress countdown ──
   function handleVideoTimeUpdate() {
-    tracking.onTimeUpdate()
     if (completed || autoCompletedRef.current || !videoRef.current) return
     const { currentTime, duration, seeking } = videoRef.current
     if (seeking) return
@@ -507,7 +483,6 @@ export default function LessonPlayerPage() {
 
   // ── Video: capture real duration from metadata for the lesson info strip ──
   function handleVideoLoadedMetadata() {
-    tracking.onLoadedMetadata()
     const dur = videoRef.current?.duration
     if (dur && isFinite(dur) && dur > 0) setVideoDuration(Math.ceil(dur / 60))
   }
@@ -537,28 +512,13 @@ export default function LessonPlayerPage() {
   const isLastLessonInModule      = !!lesson && !!module &&
     module.lessons[module.lessons.length - 1]?.id === lesson.id
 
+  const nextIsNewModule    = !!nextLesson && nextLesson.module.id !== module?.id
   const currentModHasQuiz  = modulesWithQuiz.has(module?.id ?? '')
   const currentModPassed   = validatedModules.has(module?.id ?? '')
   // QUIZ-1A: the formative quiz attached to THIS lesson, if any. Deliberately
   // absent from `nextIsBlocked` below — offered, never gating (Ruling 1).
-  const lessonQuiz         = lesson ? lessonQuizzes.get(lesson.id) : undefined
-  const lessonQuizId       = lessonQuiz?.id
-  // CX-RAPID-09 S2-13 / S2-11: there is no `nextIsBlocked` any more. It was
-  // `!PILOT_MODE && ...`, so the module quiz was skipped in production while a
-  // lock appeared elsewhere. The module quiz is now a STEP in every mode (the
-  // next step after a module's last lesson, until passed) and never a lock.
-  const stepInput: NextStepInput = {
-    courseSlug,
-    module,
-    nextLesson:           nextLesson ? { moduleId: nextLesson.module.id, lessonId: nextLesson.id } : null,
-    isLastLesson,
-    isLastLessonInModule,
-    moduleHasQuiz:        currentModHasQuiz,
-    moduleQuizPassed:     currentModPassed,
-    hasFinalExam,
-    finalExamPassed,
-  }
-  const nextStep = resolveNextStep(stepInput)
+  const lessonQuizId       = lesson ? lessonQuizzes.get(lesson.id) : undefined
+  const nextIsBlocked      = !PILOT_MODE && nextIsNewModule && isLastLessonInModule && currentModHasQuiz && !currentModPassed
 
   // ── Lesson metadata ────────────────────────────────────────────────────────
   // moduleIndex is kept on the raw module list for the remaining-time / quiz math.
@@ -598,15 +558,22 @@ export default function LessonPlayerPage() {
   // not that nothing could reach it; a pure resolver can be exercised directly.
   function getAutoAdvanceTarget(): AdvanceTarget | null {
     return resolveAutoAdvanceTarget({
-      ...stepInput,
+      pilotMode:            PILOT_MODE,
+      courseSlug,
+      module,
+      nextLesson:           nextLesson ? { moduleId: nextLesson.module.id, lessonId: nextLesson.id } : null,
+      isLastLesson,
+      isLastLessonInModule,
+      moduleHasQuiz:        currentModHasQuiz,
+      moduleQuizPassed:     currentModPassed,
       lessonQuizId:         lessonQuizId ?? null,
       lessonQuizAttempted:  !!lessonQuizId && attemptedQuizzes.has(lessonQuizId),
+      hasFinalExam,
+      finalExamPassed,
     })
   }
 
   const autoAdvanceTarget   = getAutoAdvanceTarget()
-  // LIV-01: the warm-up's own route, or null when it cannot be built.
-  const lessonQuizHrefNow   = lessonQuiz ? lessonQuizHref(courseSlug, module?.id, lessonQuiz.id) : null
   const showAutoAdvance     = justCompleted && !autoAdvanceCancelled && autoAdvanceTarget !== null
 
   const navPrevLesson: NavLesson | null = prevLesson
@@ -678,8 +645,6 @@ export default function LessonPlayerPage() {
         progress={progress}
         validatedModules={validatedModules}
         modulesWithQuiz={modulesWithQuiz}
-        lessonQuizzes={lessonQuizzes}
-        attemptedQuizzes={attemptedQuizzes}
         hasFinalExam={hasFinalExam}
         finalExamPassed={finalExamPassed}
         isFinalExamActive={false}
@@ -741,7 +706,6 @@ export default function LessonPlayerPage() {
                     title={lesson.title}
                     onLoadedMetadata={handleVideoLoadedMetadata}
                     onTimeUpdate={handleVideoTimeUpdate}
-                    onPause={tracking.onPause}
                     onEnded={handleVideoEnded}
                   >
                     {subtitleSrc && (
@@ -794,10 +758,6 @@ export default function LessonPlayerPage() {
                   onCancel={() => setAutoAdvanceCancelled(true)}
                 />
               </div>
-            )}
-
-            {tracking.resumedAt !== null && (
-              <ResumeNotice at={tracking.resumedAt} onRestart={tracking.restart} />
             )}
 
             <h1 className="text-2xl font-extrabold text-white mb-1.5">{lesson.title}</h1>
@@ -861,18 +821,9 @@ export default function LessonPlayerPage() {
               <ExerciseBlock key={ex.id} exercise={ex} />
             ))}
 
-            {lessonQuizHrefNow && lessonQuiz && (
-              <LessonQuizCard
-                title={lessonQuiz.title}
-                href={lessonQuizHrefNow}
-                attempted={attemptedQuizzes.has(lessonQuiz.id)}
-              />
+            {VOICE_PRACTICE_OPEN && voiceScenario && (
+              <VoicePracticeBlock scenario={voiceScenario} pilotMode={PILOT_MODE} />
             )}
-
-            {VOICE_LESSON_PROBE && voiceScenario && (
-              <VoicePracticeBlock key={voiceScenario.id} scenario={voiceScenario} pilotMode={PILOT_MODE} />
-            )}
-            {!voiceScenario && voiceSettled && isVoiceMarkedLesson(lesson.title) && <VoiceComingSoon />}
 
             {completionError && (
               <p
@@ -893,7 +844,7 @@ export default function LessonPlayerPage() {
               isLastLessonInModule={isLastLessonInModule}
               currentModHasQuiz={currentModHasQuiz}
               currentModPassed={currentModPassed}
-              nextStep={nextStep}
+              nextIsBlocked={nextIsBlocked}
               moduleId={module?.id ?? null}
               // XPA-8 B-2.6 — was `pilotMode={PILOT_MODE}`. An operating mode is
               // not an academic authority; identity is. A signed-in learner sees

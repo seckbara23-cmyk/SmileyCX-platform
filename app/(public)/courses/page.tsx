@@ -1,13 +1,13 @@
 import type { Metadata } from 'next'
 import CoursesView from './CoursesView'
-import { durationLabel, levelLabel, withUpcomingCourses, type CourseItem, type ParcoursId } from './content'
+import { levelLabel, type CourseItem, type ParcoursId } from './content'
 import { getPublishedCoursesByCatalogue } from '@/lib/queries/catalogue'
 import CommercialOffers from '@/components/catalogue/CommercialOffers'
 
 export const metadata: Metadata = {
   title: 'Nos formations — XP Client Academy',
   description:
-    'Formations en ligne en expérience client, du niveau Fondations au niveau Avancé. Contenus pratiques adaptés au contexte africain.',
+    'Formations certifiantes en expérience client, du niveau Fondations au niveau Avancé. Contenus pratiques adaptés au contexte africain.',
   alternates: { canonical: '/courses' },
 }
 
@@ -66,12 +66,10 @@ export default async function CoursesPage() {
 
     for (const c of list) {
       courses.push({
-        code:      c.code,
         slug:      c.slug,
         title:     c.title,
         desc:      c.description ?? '',
-        // CON-12: « 1 h », as on the course page.
-        duration:  durationLabel(c.duration_hours),
+        duration:  c.duration_hours != null ? `${c.duration_hours}h` : '',
         level:     levelLabel(c.level),
         image:     c.cover_url,
         // Only published courses reach this point, so everything shown is
@@ -90,8 +88,7 @@ export default async function CoursesPage() {
 
   return (
     <>
-      {/* ACC-06: the intermediate courses to come follow, as « À venir ». */}
-      <CoursesView courses={withUpcomingCourses(courses)} />
+      <CoursesView courses={courses} />
       {/* XP-LAUNCH-FINAL-08 (requirements V4 §17): the three commercial offers. */}
       <div className="cx-container">
         <CommercialOffers />

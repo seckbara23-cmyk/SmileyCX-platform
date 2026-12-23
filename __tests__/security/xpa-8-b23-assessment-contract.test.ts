@@ -331,11 +331,6 @@ describe('XPA-8 B-2.3A — three attempts on a final exam', () => {
   it('no automatic reset or fourth-attempt escape hatch was invented', () => {
     const src = stripJs(read('lib/learn/assessment.ts')) + stripJs(read('app/actions/quiz.ts'))
     expect(src).not.toMatch(/reset|cooldown|bonusAttempt|extraAttempt/i)
-    // CX-RAPID-09 QUI-14: the ONE way past three is an administrator's recorded
-    // grant (migration 072), read server-side. Nothing automatic, nothing reset.
-    const action = stripJs(read('app/actions/quiz.ts'))
-    expect(action).toMatch(/attemptsAllowed = FINAL_EXAM_MAX_ATTEMPTS \+ granted/)
-    expect(action).toMatch(/grantedExamAttempts\(userId, quizId\)/)
   })
 })
 
@@ -447,9 +442,7 @@ describe('XPA-8 B-2.3A — a lesson-scoped quiz gates nothing', () => {
   const PLAYER = stripJs(read('app/(learn)/learn/[courseSlug]/[moduleId]/[lessonId]/page.tsx'))
 
   it('only MODULE-scoped quizzes contribute to the module gate', () => {
-    // CX-RAPID-09 selects the quiz ids too: validation is keyed on the module's
-    // own quiz, never on attempts filed under its module id.
-    expect(PLAYER).toMatch(/from\('quizzes'\)\.select\('id, module_id'\)\.in\('module_id', modIds\)/)
+    expect(PLAYER).toMatch(/from\('quizzes'\)\.select\('module_id'\)\.in\('module_id', modIds\)/)
     // The retired lesson-scoped arm must not creep back.
     expect(PLAYER, 'lesson-scoped quizzes gate modules again')
       .not.toMatch(/select\('lesson_id'\)[\s\S]{0,200}?modulesWithQuiz/)

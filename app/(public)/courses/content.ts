@@ -3,7 +3,6 @@ import {
   Users, MonitorSmartphone, Award, ClipboardList,
   type LucideIcon,
 } from 'lucide-react'
-import { UPCOMING_COURSES, type UpcomingCourse } from '@/lib/catalogue/upcoming-courses'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -17,8 +16,6 @@ import { UPCOMING_COURSES, type UpcomingCourse } from '@/lib/catalogue/upcoming-
 export type ParcoursId = 'debutant' | 'intermediaire' | 'avance'
 
 export type CourseItem = {
-  /** Academic code (C1-F1…). Null only for a row that has none. */
-  code: string | null
   slug: string | null
   title: string
   desc: string
@@ -84,15 +81,12 @@ export const PARCOURS: ParcoursConfig[] = [
     ],
     tagline: 'Les fondamentaux indispensables.',
     Icon:    UserRound,
-    // S2-18: the charter is navy and orange; green was off-charter. Small text
-    // uses the dark orange (soon-fg, AA on light orange); the large title word
-    // and the icons use the brand orange.
-    badgeClass:      'bg-secondary/10 text-soon-fg',
-    iconWrapClass:   'bg-secondary/10',
-    iconClass:       'text-secondary',
-    checkClass:      'text-secondary',
-    ctaClass:        'text-soon-fg hover:text-primary',
-    accentTextClass: 'text-secondary',
+    badgeClass:      'bg-success/10 text-success',
+    iconWrapClass:   'bg-success/10',
+    iconClass:       'text-success',
+    checkClass:      'text-success',
+    ctaClass:        'text-success hover:text-success/80',
+    accentTextClass: 'text-success',
   },
   {
     id:     'intermediaire',
@@ -119,7 +113,7 @@ export const PARCOURS: ParcoursConfig[] = [
     badge:  'Parcours Avancé',
     label:  'Avancé',
     title:  "Pour transformer l'expérience client et créer de la valeur",
-    desc:   'Stratégie, gouvernance et transformation centrée sur le client.',
+    desc:   'Stratégie, gouvernance et transformation customer-centric.',
     bullets: [
       'Managers CX, dirigeants, consultants',
       'Stratégie et transformation',
@@ -127,13 +121,12 @@ export const PARCOURS: ParcoursConfig[] = [
     ],
     tagline: 'Stratégie et transformation client.',
     Icon:    Rocket,
-    // S2-18: violet was off-charter; navy, filled, to stay distinct from Intermédiaire.
-    badgeClass:      'bg-primary text-white',
-    iconWrapClass:   'bg-primary/10',
-    iconClass:       'text-primary',
-    checkClass:      'text-primary',
-    ctaClass:        'text-primary hover:text-primary-dark',
-    accentTextClass: 'text-primary',
+    badgeClass:      'bg-violet-600/10 text-violet-600',
+    iconWrapClass:   'bg-violet-600/10',
+    iconClass:       'text-violet-600',
+    checkClass:      'text-violet-600',
+    ctaClass:        'text-violet-600 hover:text-violet-700',
+    accentTextClass: 'text-violet-600',
   },
 ]
 
@@ -164,43 +157,6 @@ export function parcoursAvailability(
     state[id] = courses.some(c => c.parcours === id && c.available) ? 'available' : 'upcoming'
   }
   return state
-}
-
-// ── Courses to come (ACC-06) ──────────────────────────────────────────────────
-
-// The list lives in lib/catalogue/upcoming-courses (why, and why not here, is
-// explained there); this file only turns it into cards.
-export { UPCOMING_COURSES, type UpcomingCourse }
-
-/** A card for a course to come: not available, no slug, no price, no image. */
-export function upcomingCourseItem(u: UpcomingCourse): CourseItem {
-  return {
-    code: u.code, slug: null, title: u.title,
-    desc: 'Cette formation est en préparation.',
-    duration: '', level: PARCOURS.find(p => p.id === u.parcours)?.label ?? '',
-    image: null, available: false, parcours: u.parcours,
-    price: 0, currency: 'XOF', isFree: false,
-  }
-}
-
-/** The published courses, then each course to come that is not published yet. */
-export function withUpcomingCourses(
-  published: CourseItem[],
-  upcoming: readonly UpcomingCourse[] = UPCOMING_COURSES,
-): CourseItem[] {
-  const codes = new Set(published.map(c => c.code))
-  return [...published, ...upcoming.filter(u => !codes.has(u.code)).map(upcomingCourseItem)]
-}
-
-/**
- * « 1 h », the French way (CON-12): the cards said « 1h » and the course page
- * « 1 h ». A no-break space keeps the number and its unit on one line.
- */
-export function durationLabel(hours: number | string | null | undefined): string {
-  if (hours === null || hours === undefined || hours === '') return ''
-  const n = Number(hours)
-  if (!Number.isFinite(n)) return ''
-  return `${n.toLocaleString('fr-FR')} h`
 }
 
 // ───────────────────────────────────────────────────────

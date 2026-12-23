@@ -3,7 +3,6 @@ import { useState } from 'react'
 import { Loader2, Lock, RotateCcw } from 'lucide-react'
 import { startPaytechCheckout, startPaytechPackCheckout } from '@/app/actions/paytech-checkout'
 import type { CheckoutConsent } from '@/lib/legal/checkout-consent'
-import { customerPaymentMethodsPhrase } from '@/lib/commerce/payment-methods'
 
 /**
  * The only payment control a learner sees — XP-PAYTECH-04.
@@ -129,7 +128,7 @@ export default function PaytechCheckoutButton({
       ) : (
         <p className="text-sm text-cx-gray">
           Vous allez être redirigé vers <strong className="text-dark">PayTech</strong>, notre prestataire
-          de paiement sécurisé, pour régler par {customerPaymentMethodsPhrase()}.
+          de paiement sécurisé, pour régler par Orange Money, Wave, Free Money ou carte bancaire.
         </p>
       )}
       <p className="text-xs text-cx-gray flex items-start gap-1.5">

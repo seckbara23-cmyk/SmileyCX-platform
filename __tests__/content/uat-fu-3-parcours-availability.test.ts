@@ -216,14 +216,13 @@ describe('UAT-FU-3 — CoursesView', () => {
 
   it('an upcoming journey cannot change the list or scroll the learner', () => {
     render(createElement(CoursesView, { courses: TODAY }))
-    // CX-RAPID-09 CON-12: the catalogue now opens on every course, not on Fondations.
-    const before = screen.getByRole('heading', { name: /Toutes les formations/ }).textContent
+    const before = screen.getByRole('heading', { name: /Formations du parcours/ }).textContent
 
     fireEvent.click(within(cardFor('avance')).getByText('Bientôt disponible'))
 
-    expect(screen.getByRole('heading', { name: /Toutes les formations/ }).textContent).toBe(before)
+    expect(screen.getByRole('heading', { name: /Formations du parcours/ }).textContent).toBe(before)
     expect(screen.queryByText('Aucune formation dans ce parcours pour le moment.')).toBeNull()
-    expect(screen.getAllByTestId('course-card')).toHaveLength(TODAY.length)
+    expect(screen.getAllByTestId('course-card')).toHaveLength(3)
     expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
   })
 

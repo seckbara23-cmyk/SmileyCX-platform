@@ -41,7 +41,6 @@ import {
   RegistrationSchema,
   ResendVerificationSchema,
   ForgotPasswordSchema,
-  INVALID_EMAIL_MESSAGE,
 } from '@/lib/validation/schemas'
 
 const log = createLogger('actions/auth')
@@ -380,7 +379,7 @@ export async function resendVerification(input: {
 
   const parsed = ResendVerificationSchema.safeParse(input)
   if (!parsed.success) {
-    return { ok: false, message: `${INVALID_EMAIL_MESSAGE}.` }
+    return { ok: false, message: 'Adresse email invalide.' }
   }
   const email = parsed.data.email.trim().toLowerCase()
 

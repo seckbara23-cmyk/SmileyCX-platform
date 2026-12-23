@@ -1,9 +1,7 @@
 'use client'
 import { useState } from 'react'
 import Link from 'next/link'
-import {
-  CHECKOUT_TERMS_VERSION, immediateAccessConsentText, type CheckoutConsent,
-} from '@/lib/legal/checkout-consent'
+import { CHECKOUT_TERMS_VERSION, type CheckoutConsent } from '@/lib/legal/checkout-consent'
 import { SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
 
 /**
@@ -38,6 +36,7 @@ export default function CheckoutConsents({
       : null)
   }
   const state = { terms, immediateAccess, adultOrGuardian }
+  const what = scope === 'pack' ? 'aux formations du pack' : 'à la formation'
 
   return (
     <fieldset className="flex flex-col gap-3 text-sm text-dark">
@@ -70,8 +69,11 @@ export default function CheckoutConsents({
           onChange={e => update({ ...state, immediateAccess: e.target.checked })}
           className="mt-1 h-4 w-4 shrink-0 accent-secondary"
         />
-        {/* ACH-07: the wording lives in one constant, awaiting the lawyer's text. */}
-        <span>{immediateAccessConsentText(scope)}</span>
+        <span>
+          Je demande expressément l’activation immédiate de mon accès {what} dès la validation du
+          paiement, avant l’expiration éventuelle du délai légal de rétractation. Cette demande ne me
+          prive pas des droits que me reconnaît la législation sénégalaise (CGV, article 7.1).
+        </span>
       </label>
       <label className="flex items-start gap-2">
         <input

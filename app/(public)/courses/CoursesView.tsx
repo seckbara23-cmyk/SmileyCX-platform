@@ -10,16 +10,14 @@ import BenefitsStrip from './_components/BenefitsStrip'
 type Selection = ParcoursId | 'all'
 
 const ICON_WRAP: Record<Selection, string> = {
-  debutant:      'bg-secondary/10 text-secondary',
+  debutant:      'bg-success/10 text-success',
   intermediaire: 'bg-primary/10 text-primary',
-  avance:        'bg-primary/10 text-primary',
+  avance:        'bg-violet-600/10 text-violet-600',
   all:           'bg-dark/10 text-dark',
 }
 
 export default function CoursesView({ courses }: { courses: CourseItem[] }) {
-  // CON-12: the catalogue opens on every course. A pathway filters the list
-  // only when its « Voir les formations » is clicked.
-  const [selected, setSelected] = useState<Selection>('all')
+  const [selected, setSelected] = useState<Selection>('debutant')
 
   // UAT-FU-3: derived from the published courses this page was given, never set
   // per journey. An empty journey offers no action, so it cannot scroll anyone

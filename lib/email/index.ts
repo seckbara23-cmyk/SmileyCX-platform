@@ -69,17 +69,6 @@ import {
   type ManagerPaymentEmailData,
 } from './templates/manager-payment'
 
-import {
-  enterpriseInvitationEmailHtml,
-  enterpriseInvitationEmailText,
-  enterpriseInvitationSubject,
-  type EnterpriseInvitationEmailData,
-  enterpriseAccessEmailHtml,
-  enterpriseAccessEmailText,
-  enterpriseAccessSubject,
-  type EnterpriseAccessEmailData,
-} from './templates/enterprise-invitation'
-
 const log = createLogger('email')
 
 /**
@@ -326,32 +315,6 @@ export async function sendCommercialIntegrityAlert(
     subject: commercialIntegrityAlertSubject(data),
     html:    commercialIntegrityAlertHtml(data),
     text:    commercialIntegrityAlertText(data),
-  })
-}
-
-/** CX-RAPID-09 B2B — a new employee account: the link to choose a password. */
-export async function sendEnterpriseInvitationEmail(
-  to: string,
-  data: EnterpriseInvitationEmailData,
-): Promise<SendResult> {
-  return sendEmail({
-    to,
-    subject: enterpriseInvitationSubject(data),
-    html:    enterpriseInvitationEmailHtml(data),
-    text:    enterpriseInvitationEmailText(data),
-  })
-}
-
-/** CX-RAPID-09 B2B — an existing account: which courses the company opened. Password untouched. */
-export async function sendEnterpriseAccessEmail(
-  to: string,
-  data: EnterpriseAccessEmailData,
-): Promise<SendResult> {
-  return sendEmail({
-    to,
-    subject: enterpriseAccessSubject(data),
-    html:    enterpriseAccessEmailHtml(data),
-    text:    enterpriseAccessEmailText(data),
   })
 }
 

@@ -1,7 +1,6 @@
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { Mic, AlertTriangle, CheckCircle2, CircleDashed, Users, RotateCcw } from 'lucide-react'
-import { summarizeVoiceUsage, formatMinutesFr, type VoiceSessionLike } from '@/lib/voice/usage'
 
 /**
  * Voice Practice administration and instructor reporting (XPA-5).
@@ -30,12 +29,10 @@ export default async function VoiceAdminPage() {
   await requirePlatformAdmin()
   const db = createAdminClient()
 
-  const [{ data: scenarios }, { data: sessions }, { data: feedback }, { data: ledger, error: ledgerError }] = await Promise.all([
+  const [{ data: scenarios }, { data: sessions }, { data: feedback }] = await Promise.all([
     db.from('ai_scenarios').select('*').order('slug'),
-    db.from('ai_sessions').select('id, scenario_id, status, user_id, anon_id, created_at, duration_seconds, mode, started_at, completed_at'),
+    db.from('ai_sessions').select('id, scenario_id, status, user_id, anon_id, created_at, duration_seconds'),
     db.from('ai_feedback').select('session_id, source'),
-    // CX-RAPID-09 (VOC-08): the attempt ledger (migration 066). Unreadable → shown as « — ».
-    db.from('voice_attempts').select('scenario_id'),
   ])
 
   if (!scenarios) {
@@ -83,13 +80,6 @@ export default async function VoiceAdminPage() {
   const totalSess = (sessions ?? []).length
   const completed = (sessions ?? []).filter(s => s.status === 'completed').length
 
-  // CX-RAPID-09 (VOC-08): attempts and server-measured minutes, overall and per scenario.
-  const ledgerRows = ledgerError ? null : ((ledger ?? []) as { scenario_id: string }[])
-  const attemptsFor = (scenarioId?: string) =>
-    ledgerRows === null ? null : ledgerRows.filter(r => !scenarioId || r.scenario_id === scenarioId).length
-  const sessionRows = (sessions ?? []) as VoiceSessionLike[]
-  const usage = summarizeVoiceUsage(sessionRows, attemptsFor())
-
   return (
     <div className="p-6 sm:p-8 space-y-8">
       <header>
@@ -113,21 +103,6 @@ export default async function VoiceAdminPage() {
             <p className="text-xs text-cx-gray mt-0.5">{s.label}</p>
           </div>
         ))}
-      </section>
-
-      <section className="rounded-xl border border-black/[0.07] bg-white p-4 space-y-3">
-        <h2 className="text-sm font-bold text-dark uppercase tracking-wide">Usage et coût de l’entraînement vocal</h2>
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 text-xs">
-          <div><p className="text-cx-gray">Essais vocaux lancés</p><p className="text-lg font-extrabold text-dark">{usage.attempts ?? '—'}</p></div>
-          <div><p className="text-cx-gray">Conversations terminées</p><p className="text-lg font-extrabold text-dark">{usage.finishedSessions}</p></div>
-          <div><p className="text-cx-gray">Durée totale mesurée</p><p className="text-lg font-extrabold text-dark">{formatMinutesFr(usage.measuredSeconds)}</p></div>
-          <div><p className="text-cx-gray">Durée moyenne par conversation</p><p className="text-lg font-extrabold text-dark">{formatMinutesFr(usage.averageSecondsPerSession)}</p></div>
-        </div>
-        <p className="text-xs text-cx-gray leading-relaxed">
-          Durées mesurées par le serveur, chacune plafonnée à {formatMinutesFr(usage.capSeconds)}, la durée maximale
-          d’une conversation. Le coût réel d’un essai se calcule avec les crédits consommés indiqués par ElevenLabs
-          pour la même période, divisés par le nombre d’essais lancés.
-        </p>
       </section>
 
       {awaiting.length > 0 && (
@@ -157,7 +132,6 @@ export default async function VoiceAdminPage() {
           const retries = Math.max(0, sess.length - learners)
           const withFeedback = sess.filter(x => feedbackSessions.has(x.id as string)).length
           const rate = sess.length > 0 ? Math.round((done.length / sess.length) * 100) : 0
-          const scenarioUsage = summarizeVoiceUsage(sess as VoiceSessionLike[], attemptsFor(s.id as string))
 
           return (
             <div key={s.id as string} className="rounded-xl border border-black/[0.07] bg-white overflow-hidden">
@@ -189,9 +163,7 @@ export default async function VoiceAdminPage() {
                 </div>
               </div>
 
-              <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-7 gap-3 text-xs">
-                <div><p className="text-cx-gray">Essais vocaux</p><p className="font-bold text-dark">{scenarioUsage.attempts ?? '—'}</p></div>
-                <div><p className="text-cx-gray">Minutes mesurées</p><p className="font-bold text-dark">{formatMinutesFr(scenarioUsage.measuredSeconds)}</p></div>
+              <div className="px-4 py-3 grid grid-cols-2 sm:grid-cols-5 gap-3 text-xs">
                 <div><p className="text-cx-gray">Sessions</p><p className="font-bold text-dark">{sess.length}</p></div>
                 <div><p className="text-cx-gray">Terminées</p><p className="font-bold text-dark">{done.length}</p></div>
                 <div className="flex flex-col"><p className="text-cx-gray flex items-center gap-1"><Users className="w-3 h-3" aria-hidden />Apprenants</p><p className="font-bold text-dark">{learners}</p></div>

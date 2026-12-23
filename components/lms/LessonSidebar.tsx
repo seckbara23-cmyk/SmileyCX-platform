@@ -3,9 +3,6 @@ import Link from 'next/link'
 import { Check, CheckCircle, ClipboardList } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
 import { buildSidebarStructure } from './sidebarStructure'
-import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
-import { summariseProgression } from '@/lib/learn/progression'
-import { lessonQuizHref } from '@/lib/learn/routes'
 import type { LessonMediaSource } from '@/lib/media/paths'
 
 export interface SidebarLessonRow {
@@ -36,9 +33,6 @@ interface Props {
   progress:           Record<string, boolean>
   validatedModules:   Set<string>
   modulesWithQuiz:    Set<string>
-  /** LIV-01: lesson id -> its formative warm-up. Optional so older callers compile. */
-  lessonQuizzes?:     Map<string, { id: string; title: string }>
-  attemptedQuizzes?:  Set<string>
   hasFinalExam:       boolean
   finalExamPassed:    boolean
   isFinalExamActive:  boolean
@@ -50,32 +44,27 @@ interface Props {
 export default function LessonSidebar({
   modules, courseSlug, activeLessonId, activeModuleId,
   progress, validatedModules, modulesWithQuiz,
-  lessonQuizzes, attemptedQuizzes,
   hasFinalExam, finalExamPassed, isFinalExamActive,
   pilotMode, sideOpen, onClose,
 }: Props) {
-  // Split into a standalone intro section + numbered modules.
+  // Split into a standalone intro section + numbered modules. Progress totals
+  // are computed from this same structure so the standalone lessons stay counted
+  // exactly as before (they are only relocated in the UI, not removed).
   const { standalone, modules: numberedModules } = buildSidebarStructure(modules)
 
-  // CX-RAPID-09 S2-10: the ONE progression rule (lib/learn/progression.ts).
-  // This used to count module quizzes and the final exam as "lessons" (C1-F1:
-  // 22 instead of 18) while the dashboard did not. Lessons make the figure;
-  // the assessments are listed beside it. A module stands in for its quiz id:
-  // the sidebar knows quizzes per module, and passing is per module.
-  const lessonIds = [
-    ...standalone.map(s => s.lesson.id),
-    ...numberedModules.flatMap(m => m.lessons.map(l => l.id)),
-  ]
-  const passed = new Set<string>(Array.from(validatedModules))
-  if (finalExamPassed) passed.add('final-exam')
-  const progression = summariseProgression({
-    lessonIds,
-    completedLessonIds: new Set(lessonIds.filter(id => !!progress[id])),
-    moduleQuizIds:      numberedModules.filter(m => modulesWithQuiz.has(m.id)).map(m => m.id),
-    finalExamId:        hasFinalExam ? 'final-exam' : null,
-    passedQuizIds:      passed,
-  })
-  const totalLessons = progression.lessons.total
+  const totalLessons =
+    standalone.length +
+    numberedModules.reduce((s, m) => s + m.lessons.length + (modulesWithQuiz.has(m.id) ? 1 : 0), 0) +
+    (hasFinalExam ? 1 : 0)
+  const completedLessons =
+    standalone.filter(s => !!progress[s.lesson.id]).length +
+    numberedModules.reduce((s, m) => {
+      const lessons = m.lessons.filter(l => !!progress[l.id]).length
+      const quiz    = modulesWithQuiz.has(m.id) && validatedModules.has(m.id) ? 1 : 0
+      return s + lessons + quiz
+    }, 0) +
+    (hasFinalExam && finalExamPassed ? 1 : 0)
+  const progressPct = totalLessons > 0 ? Math.round((completedLessons / totalLessons) * 100) : 0
 
   // ── Shared lesson-link renderer (used by both the standalone section and the
   //    numbered modules) ─────────────────────────────────────────────────────
@@ -117,33 +106,6 @@ export default function LessonSidebar({
     )
   }
 
-  // LIV-01: a lesson's formative warm-up, listed under its lesson in the
-  // programme. It was in the database and the admin but nowhere a learner
-  // could see it. Practice only: it carries no tick toward progress.
-  function renderLessonQuiz(les: SidebarLessonRow, moduleId: string) {
-    const q = lessonQuizzes?.get(les.id)
-    const href = q ? lessonQuizHref(courseSlug, moduleId, q.id) : null
-    if (!q || !href) return null
-    const done = !!attemptedQuizzes?.has(q.id)
-    return (
-      <Link
-        key={`${les.id}-quiz`}
-        href={href}
-        onClick={onClose}
-        className="flex items-start gap-3 ml-10 mr-2.5 px-3.5 py-2 rounded-lg border-l-2 border-transparent hover:bg-white/[0.06] hover:border-white/20 transition-all duration-150"
-      >
-        <ClipboardList className={cn('w-4 h-4 shrink-0 mt-0.5', done ? 'text-primary' : 'text-white/60')} aria-hidden />
-        <span className="leading-snug text-sm text-white/85">
-          Exercice : {q.title}{done && <span className="sr-only"> (déjà fait)</span>}
-        </span>
-      </Link>
-    )
-  }
-
-  function renderLessonWithQuiz(les: SidebarLessonRow, moduleId: string) {
-    return [renderLessonLink(les, moduleId), renderLessonQuiz(les, moduleId)]
-  }
-
   return (
     <>
       {/* Mobile backdrop */}
@@ -171,12 +133,25 @@ export default function LessonSidebar({
           </Link>
 
           {totalLessons > 0 && (
-            <CourseProgressSummary
-              className="mt-6"
-              tone="dark"
-              title={pilotMode ? 'Progression' : 'Ma progression'}
-              progression={progression}
-            />
+            <div className="mt-6">
+              <div className="flex items-center justify-between mb-3">
+                <span className="text-[11px] font-bold text-white/60 uppercase tracking-widest">
+                  {pilotMode ? 'Progression' : 'Ma progression'}
+                </span>
+                <span className="text-xs font-bold text-primary tabular-nums">
+                  {progressPct}%
+                </span>
+              </div>
+              <div className="w-full h-2.5 bg-white/10 rounded-full overflow-hidden">
+                <div
+                  className="h-full bg-primary rounded-full transition-[width] duration-700 ease-out"
+                  style={{ width: `${progressPct}%` }}
+                />
+              </div>
+              <p className="text-[11px] text-white/50 mt-2.5 tabular-nums">
+                {completedLessons}&nbsp;/&nbsp;{totalLessons} leçon{totalLessons > 1 ? 's' : ''} complétée{completedLessons > 1 ? 's' : ''}
+              </p>
+            </div>
           )}
 
           {pilotMode && totalLessons === 0 && (
@@ -195,7 +170,7 @@ export default function LessonSidebar({
                   Introduction
                 </p>
               </div>
-              {standalone.map(s => renderLessonWithQuiz(s.lesson, s.moduleId))}
+              {standalone.map(s => renderLessonLink(s.lesson, s.moduleId))}
             </div>
           )}
 
@@ -203,9 +178,8 @@ export default function LessonSidebar({
           {numberedModules.map((mod, mi) => {
             const isValidated = validatedModules.has(mod.id)
             const hasQuiz     = modulesWithQuiz.has(mod.id)
-            // Lessons only, like the course figure; the quiz has its own row.
-            const modDone     = mod.lessons.filter(l => !!progress[l.id]).length
-            const modTotal    = mod.lessons.length
+            const modDone     = mod.lessons.filter(l => !!progress[l.id]).length + (isValidated ? 1 : 0)
+            const modTotal    = mod.lessons.length + (hasQuiz ? 1 : 0)
             const modPct      = modTotal > 0 ? Math.round((modDone / modTotal) * 100) : 0
 
             return (
@@ -240,7 +214,7 @@ export default function LessonSidebar({
                 </div>
 
                 {/* Lesson list */}
-                {mod.lessons.map(les => renderLessonWithQuiz(les, mod.id))}
+                {mod.lessons.map(les => renderLessonLink(les, mod.id))}
 
                 {/* Quiz link */}
                 {hasQuiz && (() => {
