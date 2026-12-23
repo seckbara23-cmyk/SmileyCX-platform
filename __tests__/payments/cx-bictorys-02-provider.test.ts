@@ -329,7 +329,13 @@ describe('CX-BICTORYS-02 · the authoritative status read', () => {
   it('refuses another order reference, an unreadable payment, a full page, and transport failures', async () => {
     expect((await ask([tx(), tx({ merchantReference: 'SCX-OTHER' })]).run).reason).toBe('reference_mismatch')
     expect((await ask([tx({ merchantReference: null })]).run).reason).toBe('reference_mismatch')
-    expect((await ask([null]).run).reason).toBe('reference_mismatch')
+    // An unreadable entry is never skipped, alone or beside a payment.
+    for (const odd of [null, {}, 'x', { type: null, status: 'succeeded' }]) {
+      expect((await ask([odd]).run).reason).toBe('reference_mismatch')
+      expect((await ask([tx(), odd]).run).reason).toBe('reference_mismatch')
+    }
+    expect((await ask([tx(), tx({ type: 'refund', merchantReference: 'SCX-OTHER' })]).run).reason).toBe('reference_mismatch')
+    expect((await ask([tx(), tx({ type: 'refund', merchantReference: null })]).run).reason).toBe('status_unrecognised')
     for (const over of [{ amount: undefined }, { amount: -5 }, { currency: null }]) {
       expect((await ask([tx(over)]).run).reason).toBe('amount_unreadable')
     }

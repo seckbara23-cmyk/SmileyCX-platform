@@ -44,7 +44,8 @@ export const BICTORYS_RESUME_WINDOW_MS = BICTORYS_LINK_LIFETIME_MS - 2 * 60 * 10
  * When an unpaid attempt is over. Until the link expires the customer can still pay on
  * it, even after a declined card, so nothing closes at the first decline. A mobile
  * payment started in its last minute may then be pending, unlisted, for the two hours
- * after which Bictorys documents a transaction as expired.
+ * after which Bictorys documents a transaction as expired. In the sandbox it can no longer be
+ * confirmed once the link has expired. Live is not confirmed, so the two hours stay.
  */
 export const BICTORYS_CLOSE_AFTER_MS = BICTORYS_LINK_LIFETIME_MS + 2 * 60 * 60 * 1000
 
@@ -305,17 +306,18 @@ export async function confirmBictorysStatus(
   if (body.length >= BICTORYS_LIST_PAGE_SIZE) return unknown('too_many_transactions')
 
   const read = []
-  let notAPayment: unknown = null
+  let notAPayment: { tx: unknown } | null = null
   for (const tx of body as unknown[]) {
     // The filter is Bictorys'. A transaction that is not ours means it did not do what we
-    // rely on, so nothing in the answer is trusted. One that is not a payment (a refund) may
-    // name no order: it was listed under ours, so a person must see it.
+    // rely on, so nothing in the answer is trusted. One that states another type (a refund)
+    // may name no order: it was listed under ours, so a person must see it.
     const reference = readPath(tx, contract.referencePath)
     const kind = readPath(tx, contract.typePath)
     const isPayment = kind === contract.paymentType
     const namesNoOrder = reference === undefined || reference === null || reference === ''
-    if (reference !== target.reference && (isPayment || !namesNoOrder)) return unknown('reference_mismatch')
-    if (!isPayment) { notAPayment ??= tx; continue }
+    const statesAnotherType = typeof kind === 'string' && !isPayment
+    if (reference !== target.reference && !(statesAnotherType && namesNoOrder)) return unknown('reference_mismatch')
+    if (!isPayment) { notAPayment ??= { tx }; continue }
     const raw = readPath(tx, contract.statusPath)
     if (typeof raw !== 'string' || raw.trim().length === 0) return unknown('status_missing', shapeOf(tx))
     const parts = contract.grossAmountPaths.map(p => amountAt(tx, p))
@@ -328,7 +330,7 @@ export async function confirmBictorysStatus(
     })
   }
 
-  if (notAPayment !== null) return unknown('status_unrecognised', shapeOf(notAPayment))
+  if (notAPayment !== null) return unknown('status_unrecognised', shapeOf(notAPayment.tx))
 
   const paid = read.filter(t => contract.paid.includes(t.word))
   if (paid.length > 0) {
