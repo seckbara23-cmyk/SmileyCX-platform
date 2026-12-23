@@ -43,12 +43,12 @@
  * interleave at STATEMENT granularity).
  */
 import { tickedCheckoutConsent } from '@/lib/legal/checkout-consent'
-import { SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
 import { describe, it, expect, beforeAll, beforeEach, afterAll, vi } from 'vitest'
 import { createHash, createHmac } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PGlite, types } from '@electric-sql/pglite'
+import { SALES_TERMS_VERSION, TERMS_VERSION } from '@/lib/legal/versions'
 
 const ROOT = process.cwd()
 
