@@ -33,6 +33,9 @@ function formatDateFR(dateStr: string) {
   return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' }).format(new Date(dateStr))
 }
 
+/** A long name is set smaller, so that the certificate always holds on one page. */
+const nameSize = (name: string) => (name.length > 60 ? 18 : name.length > 36 ? 22 : 30)
+
 const PRIMARY = '#1B2A4A'   // --xp-primary
 const AMBER   = '#E8741E'   // --xp-accent
 const GRAY    = '#64748B'   // --xp-text-muted
@@ -45,7 +48,7 @@ const s = StyleSheet.create({
     fontFamily: 'Helvetica',
     position: 'relative',
   },
-  // Outer border drawn as absolute SVG layer
+  frame: { position: 'absolute', top: 0, left: 0, width: 842, height: 595 },
   body: {
     flex: 1,
     alignItems: 'center',
@@ -72,7 +75,6 @@ const s = StyleSheet.create({
   },
   awardedTo: { fontSize: 9, color: GRAY, marginBottom: 5, textAlign: 'center' },
   name: {
-    fontSize: 30,
     fontFamily: 'Helvetica-Bold',
     color: DARK,
     textAlign: 'center',
@@ -85,7 +87,7 @@ const s = StyleSheet.create({
     fontFamily: 'Helvetica-Bold',
     color: PRIMARY,
     textAlign: 'center',
-    maxWidth: 340,
+    maxWidth: 520,
     marginBottom: 24,
   },
   sigRow: {
@@ -144,7 +146,7 @@ function MedalSvg() {
   return (
     <Svg width="60" height="60" viewBox="0 0 60 60" style={{ marginBottom: 12 }}>
       <Circle cx="30" cy="30" r="28" fill={AMBER} />
-      <Circle cx="30" cy="30" r="24" fill="none" stroke="rgba(255,255,255,0.3)" strokeWidth="1" />
+      <Circle cx="30" cy="30" r="24" fill="none" stroke="#FFFFFF" strokeOpacity="0.3" strokeWidth="1" />
       <Path d="M30 14 L33 24 L44 24 L35 31 L38 42 L30 36 L22 42 L25 31 L16 24 L27 24 Z" fill="white" />
     </Svg>
   )
@@ -155,8 +157,10 @@ export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, i
     <Document title={`Certificat — ${learnerName}`} author="XP Client Academy">
       <Page size="A4" orientation="landscape" style={s.page}>
 
-        {/* Outer border frame */}
-        <Svg style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%' }} viewBox="0 0 842 595">
+        {/* Outer border frame. In its own absolute View: positioned directly, the drawing still
+            took the whole page in the flow and pushed the certificate onto a second one. */}
+        <View style={s.frame}>
+        <Svg width={842} height={595} viewBox="0 0 842 595">
           <Rect x="12" y="12" width="818" height="571" rx="10" ry="10"
             stroke={PRIMARY} strokeWidth="2.5" fill="none" />
           <Rect x="20" y="20" width="802" height="555" rx="7" ry="7"
@@ -175,6 +179,7 @@ export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, i
           <Path d="M830 555 L830 583 L802 583" stroke={AMBER} strokeWidth="1.5" strokeOpacity="0.6" fill="none" strokeLinecap="round" />
           <Circle cx="830" cy="583" r="3" fill={AMBER} />
         </Svg>
+        </View>
 
         <View style={s.body}>
           {/* Brand — the official logo when available (CER-02), else the wordmark */}
@@ -196,7 +201,7 @@ export function CertificatePDFDocument({ learnerName, courseTitle, certNumber, i
 
           {/* Recipient */}
           <Text style={s.awardedTo}>Ce certificat est décerné à</Text>
-          <Text style={s.name}>{learnerName}</Text>
+          <Text style={{ ...s.name, fontSize: nameSize(learnerName) }}>{learnerName}</Text>
           <View style={s.nameLine} />
           <Text style={s.forCompleting}>pour avoir complété avec succès la formation</Text>
           <Text style={s.course}>{courseTitle}</Text>

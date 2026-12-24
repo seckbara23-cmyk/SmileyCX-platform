@@ -98,6 +98,21 @@ describe('certificate PDF · the renderer and the route do not share a React', (
   }, RENDER_TIMEOUT)
 })
 
+describe('certificate PDF · layout', () => {
+  const longName = 'Marie-Antoinette Ndèye Fatou '.repeat(4).slice(0, 100)
+  const longTitle = 'Gérer les réclamations et les situations difficiles avec les clients mécontents au téléphone et par écrit'
+  const image = readFileSync(join(process.cwd(), 'public/brand/xp-client-academy-logo.png'))
+
+  it.each([
+    ['as issued today', { logo: image }],
+    ['with no logo file', {}],
+    ['the longest name, a long title, a logo and a scanned signature', { learnerName: longName, courseTitle: longTitle, logo: image, signature: image }],
+  ])('%s: everything holds on one page', async (_label, over) => {
+    const { renderCertificatePdf } = await import('@/lib/pdf/render')
+    expect(pageCount(await renderCertificatePdf({ ...props, verifyUrl: 'https://www.xpclient-academy.com/verify-certificate/00000000-0000-0000-0000-000000000000', ...over }))).toBe(1)
+  }, RENDER_TIMEOUT)
+})
+
 describe('certificate PDF · toRendererTree', () => {
   it('expands components, keeps host types, keys and plain children', async () => {
     const { toRendererTree } = await import('@/lib/pdf/render')
