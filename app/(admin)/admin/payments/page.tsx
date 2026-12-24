@@ -54,7 +54,7 @@ const METHOD_LABEL: Record<string, string> = {
 /** Fixed operator messages, keyed by the code the actions redirect with. Nothing is reflected. */
 const NOTICE: Record<string, string> = {
   verify_completed:         'Le prestataire a confirmé le paiement : il est enregistré et l’accès est accordé.',
-  verify_already_completed: 'Ce paiement était déjà confirmé.',
+  verify_already_completed: 'Ce paiement était déjà confirmé et le reste. Si le prestataire signale autre chose (remboursement, contestation, autre montant), une anomalie est dans la file des anomalies. Sans anomalie, soit il confirme le paiement, soit il n’a pas répondu.',
   verify_failed:            'Le prestataire indique un échec : le paiement est clôturé.',
   verify_cancelled:         'Le prestataire indique une annulation : le paiement est clôturé.',
   verify_expired:           'Aucun paiement reçu et page de paiement expirée : la commande est clôturée.',
@@ -297,7 +297,9 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
             </thead>
             <tbody className="divide-y divide-gray-50">
               {payments.map(p => {
-                const actionable = RECONCILABLE.includes(p.provider ?? '') && (p.status === 'pending' || p.status === 'processing')
+                const closable = RECONCILABLE.includes(p.provider ?? '') && (p.status === 'pending' || p.status === 'processing')
+                // A refund or a dispute can come after the sale, so a completed one can be asked about again.
+                const verifiable = closable || (RECONCILABLE.includes(p.provider ?? '') && p.status === 'completed')
                 return (
                   <tr key={p.id} className="align-top hover:bg-gray-50/60">
                     <td className="px-4 py-3">
@@ -334,15 +336,15 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                       {p.completed_at && <p>Confirmé {new Date(p.completed_at).toLocaleString('fr-FR')}</p>}
                     </td>
                     <td className="px-4 py-3">
-                      {actionable ? (
+                      {verifiable ? (
                         <div className="flex flex-col gap-2 min-w-[14rem]">
                           <form action={verifyPaytechPayment}>
                             <input type="hidden" name="paymentId" value={p.id} />
-                            <button type="submit" className="text-xs px-2 py-1 rounded bg-blue-600 text-white hover:bg-blue-700">
-                              Vérifier auprès de {PROVIDER_LABEL[p.provider ?? ''] ?? 'son prestataire'}
+                            <button type="submit" className={`text-xs px-2 py-1 rounded ${closable ? 'bg-blue-600 text-white hover:bg-blue-700' : 'border border-gray-300 text-gray-600 hover:bg-gray-50'}`}>
+                              {closable ? 'Vérifier' : 'Revérifier'} auprès de {PROVIDER_LABEL[p.provider ?? ''] ?? 'son prestataire'}
                             </button>
                           </form>
-                          <details>
+                          {closable && <details>
                             <summary className="cursor-pointer text-xs text-gray-500">Clôturer comme non abouti…</summary>
                             <form action={closeUnpaidPaytechPayment} className="mt-2 flex flex-col gap-1.5">
                               <input type="hidden" name="paymentId" value={p.id} />
@@ -357,7 +359,7 @@ export default async function AdminPaymentsPage({ searchParams }: Props) {
                                 Clôturer
                               </button>
                             </form>
-                          </details>
+                          </details>}
                         </div>
                       ) : (
                         <span className="text-xs text-gray-300">—</span>

@@ -8,7 +8,8 @@
  *
  *   * `verifyPaytechPayment` asks PayTech, through the confirmed contract and
  *     the same procedure as the IPN. Only a provider-confirmed payment
- *     completes, and only through 062.
+ *     completes, and only through 062. On a completed payment it reverses
+ *     nothing: a refund or a dispute can only open a record for a person.
  *   * `closeUnpaidPaytechPayment` records an operator's attestation that an
  *     attempt was NOT paid, after checking the PayTech dashboard. It grants
  *     nothing — it frees the learner to open a new checkout. The provider is
@@ -70,7 +71,8 @@ export async function verifyPaytechPayment(formData: FormData): Promise<void> {
   const row = await loadPaytechPaymentById(paymentId)
   if (!row) back('not_found')
 
-  const result = await reconcileStoredPayment(row, { source: 'admin' })
+  // A completed payment is asked about too: a refund or a dispute then opens a record.
+  const result = await reconcileStoredPayment(row, { source: 'admin', recheck: true })
 
   await logAuditEvent({
     eventType:     'payment.verification_requested',
