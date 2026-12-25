@@ -18,21 +18,32 @@
  * 1.0). It was drafted with the help of AI tools and a lawyer's review is
  * planned; nothing published may claim otherwise.
  *
+ * ── VERSION HISTORY ───────────────────────────────────────────────────────
+ * 1.2 (CGU, CGV, privacy policy) — online payments are now taken by Bictorys
+ *     instead of PayTech: CGU art. 10, CGV art. 4 and 10.1, privacy policy
+ *     art. 4. The privacy policy keeps PayTech for the payments it already took.
+ *     A card is named only « si elle est proposée », because the methods depend
+ *     on the merchant account. Nothing else moved. Existing acceptances keep
+ *     their version; new accounts and every purchase record 1.2.
+ * 1.1 — never published from this file. The number is skipped on purpose: other
+ *     prepared texts already use it, and one number must never mean two texts.
+ * 1.0 — launch texts. The legal notice is still 1.0.
+ *
  * Dependency-free so client and server components can both import it.
  */
 
 /** Conditions générales d'utilisation. Bump when the published text changes. */
-export const TERMS_VERSION = '1.0'
+export const TERMS_VERSION = '1.2'
 
 /** Politique de confidentialité. Bump when the published text changes. */
-export const PRIVACY_VERSION = '1.0'
+export const PRIVACY_VERSION = '1.2'
 
 /**
  * Conditions générales de vente, accepted at checkout before every purchase
  * (CGV art. 4). Deliberately NOT in LEGAL_DOCUMENTS: the acceptance is recorded
  * on the order itself, so registration and migration 035's list are untouched.
  */
-export const SALES_TERMS_VERSION = '1.0'
+export const SALES_TERMS_VERSION = '1.2'
 
 /** Mentions légales. Displayed only; nobody accepts them. */
 export const LEGAL_NOTICE_VERSION = '1.0'

@@ -17,7 +17,10 @@
  */
 import { SALES_TERMS_VERSION, TERMS_VERSION } from './versions'
 
-/** The version pair the checkout shows. One string because both texts move together at 1.0. */
+/**
+ * The version pair the checkout shows, CGU then CGV. A page shown at another
+ * pair is refused as stale, so bumping either text re-asks the boxes.
+ */
 export const CHECKOUT_TERMS_VERSION = `${TERMS_VERSION}+${SALES_TERMS_VERSION}`
 
 /** What the browser sends: the three boxes and the version they were shown at. */

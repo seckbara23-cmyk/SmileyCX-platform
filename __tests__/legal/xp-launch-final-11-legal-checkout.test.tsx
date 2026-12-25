@@ -1,5 +1,5 @@
 /**
- * XP-LAUNCH-FINAL-11 — the legal texts at version 1.0, and the three boxes of CGV art. 4.
+ * XP-LAUNCH-FINAL-11 — the published legal texts, and the three boxes of CGV art. 4.
  *
  * The database half (refusal without the boxes, the record on the order, the one
  * confirmation e-mail) runs on a real engine in
@@ -38,17 +38,20 @@ vi.mock('@/app/actions/bictorys-checkout', () => ({
 beforeEach(() => { startCheckout.mockClear() })
 afterEach(() => cleanup())
 
-const DOCS: [string, LegalText, string][] = [
-  ['CGU', CGU, TERMS_VERSION],
-  ['CGV', CGV, SALES_TERMS_VERSION],
-  ['privacy', PRIVACY, PRIVACY_VERSION],
-  ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION],
+// The version of each text is pinned here on purpose: a changed text is a new version, and
+// the change must be written in lib/legal/versions.ts (VERSION HISTORY) as well.
+const DOCS: [string, LegalText, string, string][] = [
+  ['CGU', CGU, TERMS_VERSION, '1.2'],
+  ['CGV', CGV, SALES_TERMS_VERSION, '1.2'],
+  ['privacy', PRIVACY, PRIVACY_VERSION, '1.2'],
+  ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION, '1.0'],
 ]
 
-describe('XP-LAUNCH-FINAL-11 · the four texts, version 1.0', () => {
-  it.each(DOCS)('%s: version 1.0, the same number the platform records', (_n, doc, constant) => {
-    expect(doc.version).toBe('1.0')
-    expect(constant).toBe('1.0')
+describe('XP-LAUNCH-FINAL-11 · the four texts', () => {
+  it.each(DOCS)('%s: its version is the number the platform records', (_n, doc, constant, version) => {
+    expect(doc.version).toBe(version)
+    expect(constant).toBe(version)
+    expect(read('lib/legal/versions.ts')).toContain(`* ${version} `)
   })
 
   it.each(DOCS)('%s: only the public text — none of the internal working notes', (_n, doc) => {
@@ -91,6 +94,44 @@ describe('XP-LAUNCH-FINAL-11 · the four texts, version 1.0', () => {
   })
 })
 
+describe('CX-BICTORYS-02 · the texts name the processor that takes the payments', () => {
+  const rows = (doc: LegalText, section: string) =>
+    (doc.sections.find(s => s.id === section)!.blocks.find(b => 'table' in b) as { table: { rows: string[][] } }).table.rows
+
+  it('CGU art. 10, CGV art. 4 and privacy policy art. 4 name Bictorys', () => {
+    expect(rows(CGU, 'article-10')).toContainEqual(
+      ['Paiement en ligne', 'Bictorys', 'Traiter les paiements en ligne (mobile money, et carte bancaire si elle est proposée)'])
+    expect(rows(PRIVACY, 'destinataires')).toContainEqual(
+      ['Bictorys', 'Paiement en ligne (mobile money, et carte bancaire si elle est proposée)'])
+    expect(legalTextPlain(CGV)).toContain('via notre prestataire de paiement Bictorys, avec les moyens affichés au moment du paiement')
+  })
+
+  it('PayTech is named once: in the privacy policy, for the payments it already took', () => {
+    expect(legalTextPlain(CGU)).not.toMatch(/PayTech/i)
+    expect(legalTextPlain(CGV)).not.toMatch(/PayTech/i)
+    expect(rows(PRIVACY, 'destinataires').filter(r => r[0] === 'PayTech')).toEqual([
+      ['PayTech', 'Paiements en ligne effectués avant le passage à Bictorys : suivi, vérification et remboursement'],
+    ])
+    expect(legalTextPlain(PRIVACY).match(/PayTech/g)).toHaveLength(1)
+  })
+
+  it('no text promises a card, or Free Money', () => {
+    for (const doc of [CGU, CGV, PRIVACY]) {
+      const text = legalTextPlain(doc)
+      expect(text).not.toMatch(/Free Money/i)
+      expect(text.replace(/carte bancaire si elle est proposée/g, '')
+        .replace(/données de carte( bancaire)?/g, '')).not.toMatch(/\bcarte\b/i)
+    }
+  })
+
+  it('the pages describe themselves at the version they show', async () => {
+    for (const [mod, doc] of [['terms', CGU], ['cgv', CGV], ['privacy', PRIVACY]] as const) {
+      const { metadata } = await import(`@/app/(public)/${mod}/page`)
+      expect(metadata.description).toMatch(new RegExp(`version ${doc.version.replace('.', '\\.')}\\.$`))
+    }
+  })
+})
+
 describe('XP-LAUNCH-FINAL-11 · the four pages', () => {
   const PAGES: [string, string, string][] = [
     ['app/(public)/terms/page', '/terms', 'Conditions générales d’utilisation (CGU)'],
@@ -99,11 +140,12 @@ describe('XP-LAUNCH-FINAL-11 · the four pages', () => {
     ['app/(public)/mentions-legales/page', '/mentions-legales', 'Mentions légales'],
   ]
 
-  it.each(PAGES)('%s renders its text at version 1.0 and links the three others', async (mod, href, title) => {
+  it.each(PAGES)('%s renders its text at its version and links the three others', async (mod, href, title) => {
+    const doc = { '/terms': CGU, '/cgv': CGV, '/privacy': PRIVACY, '/mentions-legales': LEGAL_NOTICE }[href]!
     const { default: Page } = await import(`@/${mod}`)
     const html = renderToStaticMarkup(Page() as ReactElement)
     expect(html).toContain(title)
-    expect(html).toContain('Version 1.0 — novembre 2026')
+    expect(html).toContain(`Version ${doc.version} — ${doc.dated}`)
     for (const [, other] of PAGES) {
       if (other === href) continue
       expect(html).toContain(`href="${other}"`)
@@ -133,8 +175,10 @@ describe('XP-LAUNCH-FINAL-11 · the four pages', () => {
 
 describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
   it('accepts only all three boxes, exactly true, at the version on offer', () => {
-    expect(CHECKOUT_TERMS_VERSION).toBe('1.0+1.0')
+    expect(CHECKOUT_TERMS_VERSION).toBe('1.2+1.2')
     expect(checkCheckoutConsent(tickedCheckoutConsent())).toBe('accepted')
+    // A page still showing the texts that named the previous processor is asked to reload.
+    expect(checkCheckoutConsent({ ...tickedCheckoutConsent(), version: '1.0+1.0' })).toBe('stale')
     for (const bad of [null, undefined, 'yes', 1, {}, { ...tickedCheckoutConsent(), terms: false },
       { ...tickedCheckoutConsent(), immediateAccess: 'true' }, { ...tickedCheckoutConsent(), adultOrGuardian: undefined }]) {
       expect(checkCheckoutConsent(bad)).toBe('incomplete')
@@ -145,7 +189,7 @@ describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
   it('records the versions and the server time, never a browser\'s', () => {
     const at = new Date('2026-11-09T15:00:00.000Z')
     expect(checkoutConsentRecord(at)).toEqual({
-      cgu: '1.0', cgv: '1.0', acceptedAt: '2026-11-09T15:00:00.000Z',
+      cgu: '1.2', cgv: '1.2', acceptedAt: '2026-11-09T15:00:00.000Z',
       immediateAccessRequested: true, adultOrGuardianCertified: true,
     })
     // CX-BICTORYS-02: the Bictorys action records the consent the same way.
@@ -172,11 +216,11 @@ describe('XP-LAUNCH-FINAL-11 · the three boxes at checkout', () => {
     expect(button.disabled).toBe(true)
   })
 
-  it('the wording: CGU and CGV 1.0 linked, immediate access WITHOUT giving up legal rights, 18 or a guardian', async () => {
+  it('the wording: CGU and CGV linked, immediate access WITHOUT giving up legal rights, 18 or a guardian', async () => {
     await panel()
     expect(screen.getByRole('link', { name: /Conditions générales d’utilisation/ }).getAttribute('href')).toBe('/terms')
     expect(screen.getByRole('link', { name: /Conditions générales de vente/ }).getAttribute('href')).toBe('/cgv')
-    expect(screen.getByRole('checkbox', { name: /version 1\.0.*version 1\.0/ })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /version 1\.2.*version 1\.2/ })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /activation immédiate.*ne me prive pas des droits que me reconnaît la législation sénégalaise/ })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /18 ans ou plus, ou acheter en tant que parent ou représentant légal/ })).toBeTruthy()
   })
