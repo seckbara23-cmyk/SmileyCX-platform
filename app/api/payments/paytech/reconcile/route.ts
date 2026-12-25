@@ -48,7 +48,7 @@ import { DAILY_CHECK_LEASE_MS, SWEEP_LEASE_MS, takeLease } from '@/lib/payments/
  *
  * Once a settlement contract is confirmed, it also asks about recently closed
  * attempts, so a payment made after closure can be found with no notification, and
- * about recently completed ones, so a provider going back on a payment reaches a person.
+ * about completed ones up to a year old, so a refund or a dispute reaches a person.
  * Both can only record an exception (XP-PAYTECH-05). It also escalates
  * reports that have sat unresolved, and retries any alert not delivered. Those run
  * first, once the caller is authenticated: they need no provider call, so neither a
@@ -79,6 +79,14 @@ const LATE_PAID_LOOKBACK_MS = 30 * 24 * 60 * 60 * 1000
 /** Closed or completed attempts asked about per run, of each. The window moves at random within the candidates. */
 const CLOSED_BATCH = 10
 const CLOSED_CANDIDATES = 200
+/**
+ * How far back a completed payment is still asked about: past the access it bought, because a
+ * refund or a dispute can come late. Those past the recent ones are taken in turn, so each is
+ * asked about once every (their number / `CLOSED_BATCH`) hours.
+ */
+const COMPLETED_LOOKBACK_MS = 365 * 24 * 60 * 60 * 1000
+/** The schedule in `vercel.json`. */
+const SWEEP_PERIOD_MS = 60 * 60 * 1000
 /** Stop asking the provider past this. The next run takes its own window. */
 const SWEEP_BUDGET_MS = 45_000
 /** The alerts' share of that, so that a backlog of them cannot cost the provider its turn. */
@@ -246,6 +254,23 @@ export async function GET(req: Request) {
     ...(BICTORYS_SETTLEMENT_CONTRACT !== null ? ['bictorys'] : []),
   ]
   if (recheckProviders.length > 0) {
+    const askAgain = async (window: PaytechPaymentRow[], counter: string, recheck: boolean) => {
+      counts[counter] = 0
+      for (const row of window) {
+        if (Date.now() - started > SWEEP_BUDGET_MS) {
+          log.warn('reconciliation sweep stopped at its time budget; the next run continues')
+          counts.stoppedAtBudget = 1
+          break
+        }
+        counts[counter] += 1
+        const result = await reconcileStoredPayment(row, { source: 'sweep', recheck })
+        if (result.kind === 'exception_unrecorded') {
+          counts.exception_unrecorded = (counts.exception_unrecorded ?? 0) + 1
+        }
+      }
+    }
+    /** Where the recent completed payments end, and the older ones taken in turn begin. */
+    let olderThan = new Date(now - LATE_PAID_LOOKBACK_MS).toISOString()
     const sinceSettled = async (statuses: readonly string[], counter: 'closedByAPersonChecked' | 'closedChecked' | 'completedChecked', recheck: boolean) => {
       const { data, error } = counter === 'closedByAPersonChecked'
         ? await attemptsClosedByAPerson(PAYTECH_PAYMENT_COLUMNS, CLOSED_CANDIDATES, recheckProviders)
@@ -264,28 +289,50 @@ export async function GET(req: Request) {
       }
       const rows = (data ?? []) as unknown as PaytechPaymentRow[]
       if (rows.length === CLOSED_CANDIDATES) {
-        log.warn({ candidates: CLOSED_CANDIDATES, counter }, 'more settled attempts than one sweep considers')
+        // Completed ones past these are taken in turn below. The others wait for no turn.
+        if (counter === 'completedChecked') olderThan = new Date(rows[rows.length - 1].created_at).toISOString()
+        else log.warn({ candidates: CLOSED_CANDIDATES, counter }, 'more settled attempts than one sweep considers')
       }
       const start = rows.length > CLOSED_BATCH ? Math.floor(Math.random() * rows.length) : 0
-      const window = Array.from({ length: Math.min(CLOSED_BATCH, rows.length) }, (_, i) => rows[(start + i) % rows.length])
-      counts[counter] = 0
-      for (const row of window) {
-        if (Date.now() - started > SWEEP_BUDGET_MS) {
-          log.warn('reconciliation sweep stopped at its time budget; the next run continues')
-          counts.stoppedAtBudget = 1
-          break
-        }
-        counts[counter] += 1
-        const result = await reconcileStoredPayment(row, { source: 'sweep', recheck })
-        if (result.kind === 'exception_unrecorded') {
-          counts.exception_unrecorded = (counts.exception_unrecorded ?? 0) + 1
-        }
+      await askAgain(Array.from({ length: Math.min(CLOSED_BATCH, rows.length) }, (_, i) => rows[(start + i) % rows.length]), counter, recheck)
+      return true
+    }
+    const olderCompleted = async () => {
+      const from = new Date(now - COMPLETED_LOOKBACK_MS).toISOString()
+      const { count, error: countError } = await admin
+        .from('payments')
+        .select('id', { count: 'exact', head: true })
+        .in('provider', recheckProviders)
+        .eq('status', 'completed')
+        .not('provider_token', 'is', null)
+        .gt('created_at', from)
+        .lt('created_at', olderThan)
+      const pages = Math.max(1, Math.ceil((count ?? 0) / CLOSED_BATCH))
+      const start = (Math.floor(now / SWEEP_PERIOD_MS) % pages) * CLOSED_BATCH
+      // Oldest first, so that a new sale never moves the others' turn.
+      const { data, error } = countError || count === null
+        ? { data: null, error: true }
+        : await admin
+          .from('payments')
+          .select(PAYTECH_PAYMENT_COLUMNS)
+          .in('provider', recheckProviders)
+          .eq('status', 'completed')
+          .not('provider_token', 'is', null)
+          .gt('created_at', from)
+          .lt('created_at', olderThan)
+          .order('created_at', { ascending: true })
+          .range(start, start + CLOSED_BATCH - 1)
+      if (error) {
+        log.error({ counter: 'olderCompletedChecked' }, 'reconciliation sweep could not list settled attempts')
+        return false
       }
+      await askAgain((data ?? []) as unknown as PaytechPaymentRow[], 'olderCompletedChecked', true)
       return true
     }
     if (!(await sinceSettled([], 'closedByAPersonChecked', false))
      || !(await sinceSettled(['failed', 'cancelled', 'expired', 'refunded'], 'closedChecked', false))
-     || !(await sinceSettled(['completed'], 'completedChecked', true))) {
+     || !(await sinceSettled(['completed'], 'completedChecked', true))
+     || !(await olderCompleted())) {
       return NextResponse.json({ error: 'retry' }, { status: 503 })
     }
   }

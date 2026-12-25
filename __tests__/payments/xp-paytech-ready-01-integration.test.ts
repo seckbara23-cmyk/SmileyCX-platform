@@ -211,6 +211,7 @@ class Query {
   private orderBy: string | null = null
   private asc = true
   private lim: number | null = null
+  private off = 0
   private readonly role: string
   private readonly sub: string | null
   private readonly table: string
@@ -233,6 +234,7 @@ class Query {
   }
   order(c: string, o: { ascending?: boolean } = {}) { this.orderBy = c; this.asc = o.ascending !== false; return this }
   limit(n: number) { this.lim = n; return this }
+  range(from: number, to: number) { this.off = from; this.lim = to - from + 1; return this }
 
   private build(): [string, unknown[]] {
     const params: unknown[] = []
@@ -249,6 +251,7 @@ class Query {
       let s = `select ${colList(this.cols)} from ${t}${where}`
       if (this.orderBy) s += ` order by ${ident(this.orderBy)} ${this.asc ? 'asc' : 'desc'}`
       if (this.lim !== null) s += ` limit ${Number(this.lim)}`
+      if (this.off > 0) s += ` offset ${Number(this.off)}`
       return [s, params]
     }
     const ret = this.returning ? ` returning ${colList(this.returning)}` : ''

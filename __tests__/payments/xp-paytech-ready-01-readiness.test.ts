@@ -393,6 +393,21 @@ describe('READY-A1 FIXED — the admin payment view tells the truth', () => {
     for (const shown of ['SCX-STUCK', 'SCX-UNREADABLE']) expect(list).toContain(shown)
     for (const hidden of ['SCX-FRESH', 'SCX-UNPAID', 'SCX-ABANDONED']) expect(list).not.toContain(hidden)
   })
+
+  it('a completed payment of a provider can be asked about again, and cannot be closed; a manual sale or a refunded one offers nothing', async () => {
+    const row = (reference: string, over: Record<string, unknown>) => ({
+      id: reference, amount: 9900, currency: 'XOF', method: 'card', reference, provider: 'bictorys', provider_mode: 'live',
+      failure_reason: null, last_ipn_at: null, completed_at: '2026-10-01T00:00:00Z', status: 'completed', created_at: '2026-10-01T00:00:00Z',
+      profiles: { full_name: 'A', email: 'a@x' }, courses: { title: 'C' }, ...over,
+    })
+    H.rows = [row('SCX-PAID', {}), row('SCX-MANUAL', { provider: null, provider_mode: null }), row('SCX-BACK', { status: 'refunded' })]
+    const { renderToStaticMarkup } = await import('react-dom/server')
+    const { default: AdminPaymentsPage } = await import('@/app/(admin)/admin/payments/page')
+    const html = renderToStaticMarkup(await AdminPaymentsPage({}))
+    expect(html.match(/Revérifier auprès de/g)).toHaveLength(1)
+    expect(html).toMatch(/value="SCX-PAID"/)
+    expect(html).not.toMatch(/Clôturer comme non abouti…/)
+  })
 })
 
 describe('READY-D1 FIXED — the code\'s documentation matches the code', () => {

@@ -193,6 +193,7 @@ class Query {
   private orderBy: string | null = null
   private asc = true
   private lim: number | null = null
+  private off = 0
   private readonly role: string
   private readonly sub: string | null
   private readonly table: string
@@ -215,6 +216,7 @@ class Query {
   }
   order(c: string, o: { ascending?: boolean } = {}) { this.orderBy = c; this.asc = o.ascending !== false; return this }
   limit(n: number) { this.lim = n; return this }
+  range(from: number, to: number) { this.off = from; this.lim = to - from + 1; return this }
 
   private build(): [string, unknown[]] {
     const params: unknown[] = []
@@ -231,6 +233,7 @@ class Query {
       let s = `select ${colList(this.cols)} from ${t}${where}`
       if (this.orderBy) s += ` order by ${ident(this.orderBy)} ${this.asc ? 'asc' : 'desc'}`
       if (this.lim !== null) s += ` limit ${Number(this.lim)}`
+      if (this.off > 0) s += ` offset ${Number(this.off)}`
       return [s, params]
     }
     const ret = this.returning ? ` returning ${colList(this.returning)}` : ''
@@ -2059,6 +2062,126 @@ describe('CX-BICTORYS-02 — SIMULATED: Bictorys responses are simulated; not a 
       })).toBe('exception_refund_recorded_access_live')
       expect(await webhook(txId, { id: transactionOf(txId, 9), type: 'refund', note: 'again' })).toMatchObject({ status: 200 })
       expect(await exceptionFor(txId)).toMatchObject({ state: 'resolved', resolution: 'refund_confirmed', post_settlement_report_at: null })
+    })
+  })
+
+  // ═══ A23 a refund long after the sale ════════════════════════════════════
+  describe('A23 a completed order is still asked about long after the sale', () => {
+    const DAY = 24 * 60
+    const paidDaysAgo = async (days: number) => {
+      const txId = await startAndTx(user(L1))
+      api(txId, 'succeeded')
+      expect((await webhook(txId)).body.detail).toBe('completed')
+      await age(txId, days * DAY)
+      B.requests = []
+      return txId
+    }
+    /** `n` completed orders, one a minute, the newest `newestMinutes` old. Bictorys says each is paid. */
+    const seedCompleted = async (n: number, newestMinutes: number) => {
+      await db.exec(`alter table public.payments disable trigger payments_transition_guard;
+        insert into public.payments (amount, currency, method, status, reference, provider, provider_mode, provider_token, created_at, completed_at)
+        select ${PRICE_C1}, 'XOF', 'card', 'completed', 'OLD-' || lpad(g::text, 6, '0'), 'bictorys', 'test', 'b1c70000-0000-4000-9000-' || lpad(g::text, 12, '0'),
+               now() - make_interval(mins => ${newestMinutes} + ${n} - g), now()
+          from generate_series(1, ${n}) g;
+        alter table public.payments enable trigger payments_transition_guard;`)
+      for (let g = 1; g <= n; g++) {
+        const id = `b1c70000-0000-4000-9000-${String(g).padStart(12, '0')}`
+        B.refs.set(id, `OLD-${String(g).padStart(6, '0')}`)
+        api(id, 'succeeded')
+      }
+    }
+    const asked = () => txRequests().map(r => Number(new URL(r.url).searchParams.get('payment_reference')!.slice('OLD-'.length)))
+    /** Consecutive hourly runs, on a clock that starts on the hour. */
+    const hourlyRuns = async (n: number) => {
+      const start = Math.floor(Date.now() / 3_600_000) * 3_600_000
+      const bodies: Record<string, unknown>[] = []
+      const clock = vi.spyOn(Date, 'now')
+      try {
+        for (let h = 0; h < n; h++) {
+          clock.mockReturnValue(start + h * 3_600_000)
+          bodies.push((await sweep()).body)
+        }
+      } finally { clock.mockRestore() }
+      return bodies
+    }
+
+    it.each([31, 100, 200, 360])('refunded %i days after the sale: the next sweep tells a person, and nothing moves by itself', async (days) => {
+      const txId = await paidDaysAgo(days)
+      api(txId, 'refunded')
+      expect((await sweep()).body).toMatchObject({ completedChecked: 0, olderCompletedChecked: 1 })
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'open', provider_answer: 'settlement_status_unrecognised' })
+      expect((await rowFor(txId)).status).toBe('completed')
+      expect(await dbHasAccess(L1, C1)).toBe(true)
+    })
+
+    it('still paid at our amount: asked once, and nothing is left behind', async () => {
+      const txId = await paidDaysAgo(100)
+      await sweep()
+      expect(txRequests(txId)).toHaveLength(1)
+      expect(await exceptionFor(txId)).toBeNull()
+      expect(H.emails).toEqual([])
+    })
+
+    it('a recent order is asked about once a run, never twice', async () => {
+      const txId = await paidDaysAgo(29)
+      expect((await sweep()).body).toMatchObject({ completedChecked: 1, olderCompletedChecked: 0 })
+      expect(txRequests(txId)).toHaveLength(1)
+    })
+
+    it('past a year it is no longer asked about', async () => {
+      const txId = await paidDaysAgo(366)
+      expect((await sweep()).body).toMatchObject({ completedChecked: 0, olderCompletedChecked: 0 })
+      expect(txRequests(txId)).toHaveLength(0)
+    })
+
+    it('many older orders are taken in turn: ten an hour, and each exactly once a round', async () => {
+      await seedCompleted(37, 60 * DAY)
+      const bodies = await hourlyRuns(4)
+      expect(bodies.map(b => Number(b.olderCompletedChecked)).sort((a, b) => a - b)).toEqual([7, 10, 10, 10])
+      expect(asked().sort((a, b) => a - b)).toEqual(Array.from({ length: 37 }, (_, i) => i + 1))
+    })
+
+    it('more recent sales than one run considers: those past them are taken in turn too', async () => {
+      await seedCompleted(215, 60)
+      const bodies = await hourlyRuns(2)
+      expect(bodies.map(b => b.completedChecked)).toEqual([10, 10])
+      expect(new Set(asked().filter(n => n <= 15))).toEqual(new Set(Array.from({ length: 15 }, (_, i) => i + 1)))
+    }, 120_000)
+
+    it('an unreadable list is not an empty one: 503, and the run is not recorded as finished', async () => {
+      await paidDaysAgo(100)
+      const make = H.makeClient
+      H.makeClient = role => {
+        const client = make(role) as { from: (t: string) => { select: (c: string, o?: { head?: boolean }) => unknown } }
+        return { ...client, from: (t: string) => {
+          const q = client.from(t)
+          const select = q.select.bind(q)
+          q.select = (cols, o) => {
+            const built = select(cols) as { then: unknown }
+            if (t === 'payments' && o?.head) built.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, count: null, error: null }).then(ok)
+            return built
+          }
+          return q
+        } }
+      }
+      try {
+        expect(await sweep()).toEqual({ status: 503, body: { error: 'retry' } })
+      } finally { H.makeClient = make }
+      expect(await asSuper(`select 1 from public.audit_log where event_type = 'payment.reconciliation_sweep_finished'`)).toEqual([])
+    })
+
+    it('an administrator asks about a completed order of any age: a refund opens a record, a payment that stands leaves none', async () => {
+      const txId = await paidDaysAgo(500)
+      const paymentId = (await rowFor(txId)).id
+      expect((await adminAction('verifyPaytechPayment', { paymentId })).notice).toBe('verify_already_completed')
+      expect(txRequests(txId)).toHaveLength(1)
+      expect(await exceptionFor(txId)).toBeNull()
+
+      api(txId, 'refunded')
+      expect((await adminAction('verifyPaytechPayment', { paymentId })).notice).toBe('verify_already_completed')
+      expect(await exceptionFor(txId)).toMatchObject({ state: 'open', provider_answer: 'settlement_status_unrecognised' })
+      expect(await rowFor(txId)).toMatchObject({ status: 'completed' })
+      expect(await counts()).toMatchObject({ completed: 1, entitlements: 1 })
     })
   })
 })
