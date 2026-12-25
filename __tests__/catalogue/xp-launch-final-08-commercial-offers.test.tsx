@@ -187,6 +187,60 @@ describe('XP-LAUNCH-FINAL-08 · the pack page', () => {
     expect(await renderPack()).toContain('href="/checkout?pack=PACK-CONSEILLER"')
   })
 
+  describe('the call to action never leads toward a checkout that cannot open', () => {
+    const CONTACT = 'href="/contact?offre=pack-conseiller"'
+    const LOGIN_TO_CHECKOUT = `href="/login?next=${encodeURIComponent('/checkout?pack=PACK-CONSEILLER')}"`
+    const CHECKOUT = 'href="/checkout?pack=PACK-CONSEILLER"'
+
+    it('closed, no session: « Inscription bientôt disponible » to contact, no sign-in toward checkout', async () => {
+      S.available = false
+      const html = await renderPack()
+      expect(html).toContain(CONTACT)
+      expect(html).toContain('Inscription bientôt disponible')
+      expect(html).not.toContain(LOGIN_TO_CHECKOUT)
+      expect(html).not.toContain('Créer mon compte ou me connecter')
+      expect(html).not.toMatch(/checkout(\?|%3F)pack/)
+    })
+
+    it('closed, signed in: the same closed state', async () => {
+      S.available = false
+      S.user = { id: 'u1' }
+      const html = await renderPack()
+      expect(html).toContain(CONTACT)
+      expect(html).toContain('Inscription bientôt disponible')
+      expect(html).not.toContain('Acheter le pack')
+      expect(html).not.toMatch(/checkout(\?|%3F)pack/)
+    })
+
+    it('open, no session: sign in first, then the pack checkout (unchanged)', async () => {
+      const html = await renderPack()
+      expect(html).toContain(LOGIN_TO_CHECKOUT)
+      expect(html).toContain('Créer mon compte ou me connecter')
+      expect(html).not.toContain(CONTACT)
+      expect(html).not.toContain('Inscription bientôt disponible')
+    })
+
+    it('open, signed in: « Acheter le pack » to the pack checkout (unchanged)', async () => {
+      S.user = { id: 'u1' }
+      const html = await renderPack()
+      expect(html).toContain(CHECKOUT)
+      expect(html).toContain('Acheter le pack')
+      expect(html).not.toContain(CONTACT)
+      expect(html).not.toContain('Inscription bientôt disponible')
+    })
+
+    it('a learner who owns the whole pack still goes to the dashboard, open or closed', async () => {
+      S.user = { id: 'u1' }
+      S.owned = new Set(PACKS[0].courses.map(c => c.id))
+      for (const available of [true, false]) {
+        S.available = available
+        const html = await renderPack()
+        expect(html).toContain('href="/dashboard"')
+        expect(html).not.toMatch(/checkout(\?|%3F)pack|\/contact\?offre/)
+      }
+    })
+  })
+
   it('warns a learner who already owns a course of the pack, before the checkout', async () => {
     S.user = { id: 'u1' }
     S.owned = new Set([COURSES['C1-F1'].id])
