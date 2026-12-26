@@ -283,7 +283,9 @@ export async function reinstateEntitlement(entitlementId: string, reason?: strin
   return transition(entitlementId, 'ACTIVE', reason, 'entitlement.reinstated')
 }
 
-export async function revokeEntitlement(entitlementId: string, reason?: string) {
+export async function revokeEntitlement(entitlementId: string, reason?: string): Promise<EntitlementActionResult> {
+  // Final, and the learner may ask why: the reason is not optional.
+  if ((reason ?? '').trim().length < 5) return { ok: false, message: 'Indiquez un motif (5 caractères minimum). Rien n’a été modifié.' }
   return transition(entitlementId, 'REVOKED', reason, 'entitlement.revoked')
 }
 

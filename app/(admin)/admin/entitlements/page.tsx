@@ -1,7 +1,9 @@
 import type { Metadata } from 'next'
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
+import Link from 'next/link'
 import GrantEntitlementForm from './GrantEntitlementForm'
+import { normaliseSearchTerm, searchLearnerIds } from '@/lib/admin/search'
 import { EntitlementControls, RefreshExpiryButton } from './EntitlementControls'
 import {
   isEntitlementAccessible,
@@ -51,12 +53,18 @@ const STATUS_CLASS: Record<string, string> = {
  * and it is called here rather than relying on the route-group layout (the gap
  * XPA-6A closed on the admin dashboard).
  */
-export default async function EntitlementsAdminPage() {
+export default async function EntitlementsAdminPage({ searchParams }: { searchParams?: Promise<{ q?: string }> }) {
   await requirePlatformAdmin()
   const db = createAdminClient()
+  // By e-mail, name, order reference or course, in the whole table.
+  const raw = (await searchParams)?.q ?? ''
+  const q = normaliseSearchTerm(raw)
+  const found = q ? await searchLearnerIds(db, q) : null
+  let entitlements = db.from('entitlements').select('*')
+  if (found) entitlements = entitlements.in('user_id', found.ids.slice(0, 200))
 
-  const [{ data: rows }, { data: profiles }, { data: courses }, { data: orgs }] = await Promise.all([
-    db.from('entitlements').select('*').order('created_at', { ascending: false }).limit(200),
+  const [{ data: rows, error: rowsError }, { data: profiles }, { data: courses }, { data: orgs }] = await Promise.all([
+    entitlements.order('created_at', { ascending: false }).limit(200),
     db.from('profiles').select('id, email, full_name, first_name, last_name').order('created_at', { ascending: false }),
     db.from('courses').select('id, title, slug').eq('is_published', true).order('title'),
     db.from('organizations').select('id, name').order('name'),
@@ -98,13 +106,28 @@ export default async function EntitlementsAdminPage() {
         <RefreshExpiryButton />
       </div>
 
+      <form action="/admin/entitlements" method="get" role="search" className="mb-4 flex flex-wrap items-center gap-2">
+        <label htmlFor="access-search" className="sr-only">Rechercher un apprenant</label>
+        <input id="access-search" name="q" type="search" defaultValue={raw} maxLength={100}
+          placeholder="E-mail, nom, référence de commande ou formation…"
+          className="w-80 max-w-full px-3 py-1.5 rounded-cx border border-black/[0.12] text-sm bg-white" />
+        <button type="submit" className="px-3 py-1.5 rounded-cx bg-dark text-white text-sm font-semibold">Rechercher</button>
+        {q && <Link href="/admin/entitlements" className="text-xs text-cx-gray underline">Effacer</Link>}
+        {found?.failed && <span role="alert" className="text-xs text-red-600">Recherche incomplète : actualisez la page.</span>}
+        {!q && list.length === 200 && <span className="text-xs text-cx-gray">200 accès les plus récents : recherchez pour en voir d&apos;autres.</span>}
+      </form>
+
       <div className="grid lg:grid-cols-[minmax(0,1fr)_360px] gap-6 items-start">
         <div className="cx-card overflow-hidden">
           {list.length === 0 ? (
             <div className="p-8 text-center">
-              <p className="font-bold text-dark text-sm mb-1">Aucun accès accordé</p>
+              <p className="font-bold text-dark text-sm mb-1">
+                {rowsError ? 'Les accès n’ont pas pu être lus' : q ? 'Aucun accès ne correspond' : 'Aucun accès accordé'}
+              </p>
               <p className="text-xs text-cx-gray">
-                Aucun apprenant n&apos;a accès au contenu des formations pour le moment.
+                {rowsError ? 'Ne concluez pas qu’il n’y en a pas : actualisez la page.'
+                  : q ? 'Vérifiez l’adresse e-mail ou la référence.'
+                  : 'Aucun apprenant n’a accès au contenu des formations pour le moment.'}
               </p>
             </div>
           ) : (
@@ -126,7 +149,7 @@ export default async function EntitlementsAdminPage() {
                     const why = inaccessibleReason(e)
                     return (
                       <tr key={e.id} className="border-t border-black/[0.05] align-top">
-                        <td className="px-3 py-2.5 text-dark">{learnerLabel(e.user_id)}</td>
+                        <td className="px-3 py-2.5 text-dark"><Link href={`/admin/users/${e.user_id}`} className="hover:underline">{learnerLabel(e.user_id)}</Link></td>
                         <td className="px-3 py-2.5 text-cx-gray">
                           {byCourse.get(e.course_id)?.title ?? e.course_id.slice(0, 8) + '…'}
                         </td>
@@ -169,7 +192,8 @@ export default async function EntitlementsAdminPage() {
         <GrantEntitlementForm
           learners={(profiles ?? []).map(p => ({
             id: p.id,
-            label: ([p.first_name, p.last_name].filter(Boolean).join(' ') || p.full_name || p.email) as string,
+            // Two learners can share a name; the address tells them apart.
+            label: learnerLabel(p.id),
           }))}
           courses={(courses ?? []).map(c => ({ id: c.id, label: c.title as string }))}
           organizations={(orgs ?? []).map(o => ({ id: o.id as string, label: o.name as string }))}
