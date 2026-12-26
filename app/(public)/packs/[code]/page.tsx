@@ -5,6 +5,7 @@ import { CheckCircle, AlertTriangle } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { formatPrice } from '@/lib/utils/cn'
 import { bictorysCheckoutAvailabilityFor } from '@/lib/payments/providers'
+import { BRAND_NAME } from '@/lib/brand'
 import { resolveCourseAccessById } from '@/lib/auth/course-access'
 import { getPublishedPack, individualTotal, packCheckoutHref } from '@/lib/commerce/packs'
 
@@ -23,10 +24,17 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   const { code } = await params
   const pack = await getPublishedPack(code)
   if (!pack) return { title: 'Pack introuvable' }
+  const title = pack.title
+  const description = pack.description || `${pack.title} : ${pack.courses.map(c => c.title).join(', ')}.`
+  const url = `/packs/${pack.code.toLowerCase()}`
   return {
-    title: `${pack.title} — XP Client Academy`,
-    description: pack.description || `${pack.title} : ${pack.courses.map(c => c.title).join(', ')}.`,
-    alternates: { canonical: `/packs/${pack.code.toLowerCase()}` },
+    title,
+    description,
+    alternates: { canonical: url },
+    // A shared link shows the pack, not the home page. `openGraph` replaces the
+    // root's as a whole, so the image is named again.
+    openGraph: { type: 'website', locale: 'fr_FR', siteName: BRAND_NAME, title, description, url, images: [{ url: '/icon.png', width: 512, height: 512, alt: BRAND_NAME }] },
+    twitter: { card: 'summary', title, description, images: ['/icon.png'] },
   }
 }
 
@@ -70,7 +78,7 @@ export default async function PackPage({ params }: Props) {
   return (
     <div className="cx-section">
       <div className="cx-container max-w-4xl">
-        <p className="text-sm font-bold text-secondary uppercase tracking-widest mb-2">Pack</p>
+        <p className="text-sm font-bold text-secondary-ink uppercase tracking-widest mb-2">Pack</p>
         <h1 className="text-3xl font-extrabold text-dark mb-3">{pack.title}</h1>
         {pack.description && <p className="text-cx-gray max-w-2xl mb-8">{pack.description}</p>}
 
@@ -90,7 +98,8 @@ export default async function PackPage({ params }: Props) {
             </ul>
             <p className="mt-6 text-sm text-cx-gray">
               Toutes les formations du pack sont activées ensemble dès la validation du paiement, pour six mois.
-              Chaque formation terminée donne droit à son certificat, qui reste valide après la fin de l&apos;accès.
+              Chaque formation terminée, examen final réussi, donne droit à son certificat, qui reste valide après la
+              fin de l&apos;accès.
             </p>
             {owned.length > 0 && !ownsAll && (
               <div role="note" className="mt-6 rounded-cx border border-warning/40 bg-warning/10 p-4 text-sm text-dark">
@@ -112,7 +121,7 @@ export default async function PackPage({ params }: Props) {
               <span className="line-through">{formatPrice(total, pack.currency)}</span>
             </div>
             {saving > 0 && (
-              <div className="flex justify-between text-sm text-success font-semibold mb-3">
+              <div className="flex justify-between text-sm text-success-ink font-semibold mb-3">
                 <span>Économie</span>
                 <span>{formatPrice(saving, pack.currency)}</span>
               </div>

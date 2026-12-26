@@ -167,9 +167,12 @@ describe('XPA-1 — metadata', () => {
     expect(layout).not.toContain('academy.smileycx.com')
   })
 
-  it('declares Open Graph images and a canonical alternate', () => {
+  it('declares Open Graph images, and leaves the canonical address to each page', () => {
     expect(layout).toMatch(/images: \[\{ url: '\/icon\.png'/)
-    expect(layout).toMatch(/alternates: \{ canonical: '\/' \}/)
+    // A canonical in the root layout is inherited: every page then named the home
+    // page as its original, and asked search engines to ignore it.
+    expect(layout).not.toMatch(/canonical:/)
+    expect(read('app/page.tsx')).toMatch(/canonical: '\/'/)
     expect(layout).toMatch(/url:\s+PUBLIC_SITE_URL/)
   })
 
