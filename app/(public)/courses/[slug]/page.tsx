@@ -1,3 +1,4 @@
+import { publicUrl } from '@/lib/brand'
 import { notFound } from 'next/navigation'
 import { evaluateCertificateEligibility, type CertificateVerdict } from '@/lib/certificates/eligibility'
 import IssueCertificateButton from '@/components/certificates/IssueCertificateButton'
@@ -118,7 +119,12 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   // nothing but a de-slugified name.
   const title       = course?.title       ?? slug.replace(/-/g, ' ')
   const description = course?.description ?? undefined
-  const image       = course?.cover_url   ?? null
+  // The resized cover, not the original: a messaging app skips a preview picture
+  // of several hundred kilobytes, and the originals weigh about 2 MB. 828 is one
+  // of the widths the image route serves.
+  const image       = course?.cover_url
+    ? publicUrl(`/_next/image?url=${encodeURIComponent(course.cover_url)}&w=828&q=75`)
+    : null
 
   return {
     title,
@@ -129,7 +135,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
       title,
       description: description ?? undefined,
       ...(course ? { url: coursePageHref(slug) } : {}),
-      ...(image ? { images: [{ url: image }] } : {}),
+      ...(image ? { images: [{ url: image, alt: title }] } : {}),
     },
     twitter: {
       card:  image ? 'summary_large_image' : 'summary',
