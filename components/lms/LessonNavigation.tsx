@@ -1,7 +1,8 @@
 'use client'
 import Link from 'next/link'
-import { ChevronLeft, ChevronRight, CheckCircle, Award, ClipboardList, Lock, Star } from 'lucide-react'
+import { ChevronLeft, ChevronRight, CheckCircle, Award, ClipboardList, Star } from 'lucide-react'
 import { cn } from '@/lib/utils/cn'
+import type { AdvanceTarget } from '@/lib/learn/auto-advance'
 
 export interface NavLesson {
   id:     string
@@ -19,7 +20,13 @@ interface Props {
   isLastLessonInModule: boolean
   currentModHasQuiz:    boolean
   currentModPassed:     boolean
-  nextIsBlocked:        boolean
+  /**
+   * CX-RAPID-09 S2-11 — the step after this lesson (`resolveNextStep`): the
+   * next lesson, the module quiz at a module boundary, the final exam or the
+   * certificate page. Replaces `nextIsBlocked`: the module quiz is a step,
+   * never a lock, so nothing here is locked.
+   */
+  nextStep:             AdvanceTarget | null
   moduleId:             string | null
   /**
    * XPA-8 B-2.6 — this replaced `pilotMode`, and the change of name is the
@@ -52,7 +59,7 @@ interface Props {
 export default function LessonNavigation({
   courseSlug, prevLesson, nextLesson, completed, justCompleted,
   isLastLesson, isLastLessonInModule,
-  currentModHasQuiz, currentModPassed, nextIsBlocked,
+  currentModHasQuiz, currentModPassed, nextStep,
   moduleId, canComplete, hasFinalExam, finalExamPassed, onMarkComplete,
 }: Props) {
 
@@ -70,7 +77,7 @@ export default function LessonNavigation({
       return (
         <button
           onClick={onMarkComplete}
-          className="flex items-center gap-2 px-5 py-3 bg-success text-white font-semibold rounded-xl hover:opacity-90 active:scale-[0.98] transition-all text-sm"
+          className="flex items-center gap-2 px-5 py-3 bg-success-ink text-white font-semibold rounded-xl hover:opacity-90 active:scale-[0.98] transition-all text-sm"
         >
           <CheckCircle className="w-4 h-4" />
           Marquer comme complétée
@@ -78,8 +85,9 @@ export default function LessonNavigation({
       )
     }
 
-    // Quiz gate takes priority — even when this is the final lesson of the course.
-    if (nextIsBlocked || (isLastLessonInModule && currentModHasQuiz && !currentModPassed)) {
+    // The module quiz is the next step at a module boundary, even on the
+    // course's final lesson. A step, not a lock (CX-RAPID-09 S2-13).
+    if (isLastLessonInModule && currentModHasQuiz && !currentModPassed) {
       return (
         <Link
           href={`/learn/${courseSlug}/${moduleId}/quiz`}
@@ -133,8 +141,9 @@ export default function LessonNavigation({
 
   // ── Mobile right-side button ───────────────────────────────────────────────
   function renderMobileRight() {
-    // Quiz gate takes priority — even when this is the final lesson of the course.
-    if (nextIsBlocked || (isLastLessonInModule && currentModHasQuiz && !currentModPassed)) {
+    // The module quiz is the next step at a module boundary, even on the
+    // course's final lesson. A step, not a lock (CX-RAPID-09 S2-13).
+    if (isLastLessonInModule && currentModHasQuiz && !currentModPassed) {
       return (
         <Link
           href={`/learn/${courseSlug}/${moduleId}/quiz`}
@@ -199,19 +208,27 @@ export default function LessonNavigation({
             </span>
           )}
 
-          {nextIsBlocked && !justCompleted && (
-            <span className="flex items-center gap-1.5 text-xs text-white/30 italic ml-auto">
-              <Lock className="w-3.5 h-3.5" /> Quiz requis pour continuer
-            </span>
+          {/* CX-RAPID-09 S2-11: « Suivante » was missing on a lesson not yet
+              completed, while « Précédente » showed. It is shown whenever the
+              primary button above is not already the way forward. */}
+          {nextStep && (!canComplete || !completed) && !justCompleted && (
+            <Link
+              href={nextStep.href}
+              className="ml-auto inline-flex items-center gap-2 px-4 py-2.5 bg-white/10 text-white/85 text-sm font-medium rounded-xl hover:bg-white/15 hover:text-white active:scale-[0.98] transition-all"
+            >
+              {nextStep.label} <ChevronRight className="w-4 h-4" />
+            </Link>
           )}
         </div>
 
         {/* The caption is a factual claim about persistence, so it follows the
             same signal: a signed-in learner's progress IS saved server-side, in
             pilot and in private mode alike. An anonymous visitor's is not, and
-            was never promised it. */}
+            was never promised it.
+            CX-RAPID-09 S2-21: it was 11 px at white/20 (about 1.8:1); 14 px at
+            white/75 on the player background is above 9:1. */}
         {canComplete && (
-          <p className="text-[11px] text-white/20">
+          <p className="text-sm text-white/75">
             Votre progression est sauvegardée automatiquement.
           </p>
         )}

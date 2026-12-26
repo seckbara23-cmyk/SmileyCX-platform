@@ -69,7 +69,7 @@ export default function IssueCertificateButton({
         onClick={onClick}
         disabled={pending}
         aria-busy={pending}
-        className={className ?? 'inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-success text-white font-semibold rounded-cx hover:bg-success/90 transition-colors text-sm disabled:opacity-60'}
+        className={className ?? 'inline-flex items-center justify-center gap-2 px-5 py-2.5 bg-success-ink text-white font-semibold rounded-cx hover:opacity-90 transition-colors text-sm disabled:opacity-60'}
       >
         {pending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Award className="w-4 h-4" />}
         {pending ? 'Délivrance en cours…' : label}

@@ -442,7 +442,9 @@ describe('XPA-8 B-2.3A — a lesson-scoped quiz gates nothing', () => {
   const PLAYER = stripJs(read('app/(learn)/learn/[courseSlug]/[moduleId]/[lessonId]/page.tsx'))
 
   it('only MODULE-scoped quizzes contribute to the module gate', () => {
-    expect(PLAYER).toMatch(/from\('quizzes'\)\.select\('module_id'\)\.in\('module_id', modIds\)/)
+    // CX-RAPID-09 selects the quiz ids too: validation is keyed on the module's
+    // own quiz, never on attempts filed under its module id.
+    expect(PLAYER).toMatch(/from\('quizzes'\)\.select\('id, module_id'\)\.in\('module_id', modIds\)/)
     // The retired lesson-scoped arm must not creep back.
     expect(PLAYER, 'lesson-scoped quizzes gate modules again')
       .not.toMatch(/select\('lesson_id'\)[\s\S]{0,200}?modulesWithQuiz/)
