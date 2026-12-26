@@ -106,7 +106,7 @@ function ResetPasswordForm() {
       <div className="w-full max-w-md text-center px-2">
         <div className="bg-white rounded-2xl shadow-md border border-black/[0.06] p-8">
           <AlertTriangle className="w-14 h-14 text-amber-500 mx-auto mb-4" />
-          <h2 className="text-xl font-extrabold text-dark mb-2">Lien invalide ou expiré</h2>
+          <h1 className="text-xl font-extrabold text-dark mb-2">Lien invalide ou expiré</h1>
           <p className="text-cx-gray text-sm mb-6">
             Ce lien de réinitialisation est invalide ou a expiré. Les liens sont valables{' '}
             <strong>1 heure</strong> seulement.
@@ -133,7 +133,7 @@ function ResetPasswordForm() {
       <div className="w-full max-w-md text-center px-2">
         <div className="bg-white rounded-2xl shadow-md border border-black/[0.06] p-8">
           <CheckCircle className="w-14 h-14 text-success mx-auto mb-4" />
-          <h2 className="text-2xl font-extrabold text-dark mb-2">Mot de passe mis à jour !</h2>
+          <h1 className="text-2xl font-extrabold text-dark mb-2">Mot de passe mis à jour !</h1>
           <p className="text-cx-gray text-sm mb-2">
             Votre mot de passe a été modifié avec succès.
           </p>

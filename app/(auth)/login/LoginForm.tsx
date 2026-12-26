@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { Input } from '@/components/ui/Input'
+import { resendVerification } from '@/app/actions/auth'
 
 const AUTH_ERROR_MESSAGES: Record<string, string> = {
   reset_expired: 'Votre lien de réinitialisation a expiré. Demandez-en un nouveau ci-dessous.',
@@ -12,8 +13,8 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
   // non-owner on the administration portal.
   forbidden:     'Accès non autorisé.',
   // XPA-6A email verification (app/auth/verify).
-  verify_invalid: "Ce lien de confirmation n'est pas valide. Demandez-en un nouveau depuis votre espace.",
-  verify_expired: 'Ce lien de confirmation a expiré ou a déjà été utilisé. Connectez-vous, puis demandez un nouvel email de confirmation.',
+  verify_invalid: "Ce lien de confirmation n'est pas valide. Saisissez votre adresse ci-dessous pour en recevoir un nouveau.",
+  verify_expired: 'Ce lien de confirmation a expiré ou a déjà été utilisé. Essayez de vous connecter ; si votre adresse n’est pas encore confirmée, demandez un nouvel email ci-dessous.',
 }
 
 /**
@@ -28,6 +29,17 @@ const AUTH_ERROR_MESSAGES: Record<string, string> = {
  */
 const SIGN_IN_FAILED =
   "Email ou mot de passe incorrect — ou votre adresse email n'a pas encore été confirmée."
+
+/**
+ * S2-06: what the visitor reads when the sign-in request itself fails (no
+ * network, the 10-second timeout). The raw error used to be shown, which put
+ * English such as « Failed to fetch » or « Auth timeout 10 s » on the page.
+ */
+const SIGN_IN_TIMED_OUT =
+  'La connexion prend trop de temps. Vérifiez votre accès à internet, puis réessayez.'
+const SIGN_IN_UNREACHABLE =
+  'Le service de connexion ne répond pas. Vérifiez votre accès à internet, puis réessayez.'
+const AUTH_TIMEOUT = 'auth-timeout'
 
 interface Props {
   next?: string
@@ -54,6 +66,7 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
   const [showPass, setShowPass] = useState(false)
   const [error,    setError]    = useState('')
   const [loading,  setLoading]  = useState(false)
+  const [resend,   setResend]   = useState<'idle' | 'no-email' | 'sending' | 'done' | 'failed'>('idle')
 
   // The button stays busy through the redirect (see handleSubmit). A page the
   // browser restores from its back-forward cache would come back still busy,
@@ -64,6 +77,20 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
     return () => window.removeEventListener('pageshow', release)
   }, [])
 
+  // Offered after any failed sign-in and after a refused confirmation link, never
+  // because of what the server knows about the address: the answer below is the
+  // same whether or not an account is waiting for its confirmation.
+  const offerResend = !adminPortal && (error === SIGN_IN_FAILED || callbackError.startsWith('verify_'))
+
+  async function handleResend() {
+    if (!email.includes('@')) { setResend('no-email'); return }
+    setResend('sending')
+    try {
+      const r = await resendVerification({ email })
+      setResend(r.ok ? 'done' : 'failed')
+    } catch { setResend('failed') }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
     setError('')
@@ -71,7 +98,7 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
 
     try {
       const timeout = new Promise<never>((_, reject) =>
-        setTimeout(() => reject(new Error('Auth timeout 10 s')), 10_000)
+        setTimeout(() => reject(new Error(AUTH_TIMEOUT)), 10_000)
       )
 
       const result = await Promise.race([
@@ -94,7 +121,7 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
 
     } catch (err) {
       setLoading(false)
-      setError(err instanceof Error ? err.message : String(err))
+      setError(err instanceof Error && err.message === AUTH_TIMEOUT ? SIGN_IN_TIMED_OUT : SIGN_IN_UNREACHABLE)
     }
   }
 
@@ -121,8 +148,11 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
           </div>
         )}
 
+        {/* S2-07: `break-all` split « adresse » into « adres / se ». These are
+            sentences, so they wrap between words; `break-words` only splits a
+            single word that could not fit on a line at all. */}
         {error && (
-          <div className="mb-4 px-4 py-3 rounded-cx bg-red-50 border border-red-200 text-sm text-red-700 break-all">
+          <div role="alert" className="mb-4 px-4 py-3 rounded-cx bg-red-50 border border-red-200 text-sm text-red-700 break-words">
             {error}
           </div>
         )}
@@ -181,6 +211,31 @@ export default function LoginForm({ next, error: callbackErrorProp, adminPortal 
             )}
           </button>
         </form>
+
+        {offerResend && (
+          <div className="mt-5 p-4 rounded-cx bg-light text-sm text-cx-gray text-center" aria-live="polite">
+            {resend === 'done' ? (
+              <p className="text-dark">
+                Si un compte attend sa confirmation à cette adresse, un nouvel email vient de partir.
+                Pensez à regarder vos spams.
+              </p>
+            ) : (
+              <>
+                <p>Vous n&apos;avez pas encore confirmé votre adresse&nbsp;?</p>
+                <button
+                  type="button"
+                  onClick={handleResend}
+                  disabled={resend === 'sending'}
+                  className="mt-1 py-1 font-semibold text-primary underline disabled:opacity-50"
+                >
+                  {resend === 'sending' ? 'Envoi…' : "Renvoyer l'email de confirmation"}
+                </button>
+                {resend === 'no-email' && <p className="mt-1 text-error">Saisissez d&apos;abord votre adresse email ci-dessus.</p>}
+                {resend === 'failed' && <p className="mt-1 text-error">L&apos;envoi n&apos;a pas abouti. Réessayez dans quelques minutes.</p>}
+              </>
+            )}
+          </div>
+        )}
 
         {/*
           AUTH-02: this said "Accès sur invitation uniquement", which stopped

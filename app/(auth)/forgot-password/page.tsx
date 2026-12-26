@@ -32,7 +32,7 @@ function ForgotPasswordForm() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault()
-    if (!email.includes('@')) { setError('Veuillez entrer un email valide.'); return }
+    if (!email.includes('@')) { setError('Veuillez saisir une adresse e-mail valide.'); return }
 
     setError('')
     setLoading(true)
@@ -49,7 +49,7 @@ function ForgotPasswordForm() {
       <div className="w-full max-w-md text-center px-2 sm:px-0">
         <div className="bg-white rounded-2xl shadow-md border border-black/[0.06] p-8">
           <CheckCircle className="w-14 h-14 text-success mx-auto mb-4" />
-          <h2 className="text-2xl font-extrabold text-dark mb-2">Email envoyé !</h2>
+          <h1 className="text-2xl font-extrabold text-dark mb-2">Email envoyé !</h1>
           <p className="text-cx-gray text-sm mb-2">{notice}</p>
           <p className="text-cx-gray text-sm mb-6">
             Vérifiez aussi votre dossier <em>spam</em> si vous ne le voyez pas.

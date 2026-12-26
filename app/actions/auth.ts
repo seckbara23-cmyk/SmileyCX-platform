@@ -41,6 +41,7 @@ import {
   RegistrationSchema,
   ResendVerificationSchema,
   ForgotPasswordSchema,
+  INVALID_EMAIL_MESSAGE,
 } from '@/lib/validation/schemas'
 
 const log = createLogger('actions/auth')
@@ -330,6 +331,30 @@ export async function registerLearner(input: {
  * `hashed_token` that `verifyOtp({ type: 'signup' })` accepts exactly once
  * (replay → 403 otp_expired) and which sets `email_confirmed_at`.
  */
+/**
+ * Is this the address of an account still waiting for its confirmation?
+ *
+ * `generateLink({ type: 'signup' })` CREATES the account when the address has
+ * none. Asked to resend for a mistyped address, it would therefore register that
+ * address: no password anyone knows, no accepted terms. Resending is only ever
+ * for an account that exists and is not confirmed yet. A lookup that fails
+ * answers no: nothing is sent, and the caller's message stays the neutral one.
+ */
+async function awaitsConfirmation(email: string): Promise<boolean> {
+  try {
+    const admin = createAdminClient()
+    const { data: profile } = await admin
+      .from('profiles').select('id').eq('email', email).limit(1).maybeSingle()
+    const id = (profile as { id?: string } | null)?.id
+    if (!id) return false
+    const { data } = await admin.auth.admin.getUserById(id)
+    return !!data?.user && !data.user.email_confirmed_at
+  } catch (err) {
+    log.error({ err: err instanceof Error ? err.message : String(err) }, 'Could not look up the account to confirm')
+    return false
+  }
+}
+
 async function dispatchVerificationEmail(email: string, firstName: string): Promise<boolean> {
   const admin = createAdminClient()
 
@@ -379,7 +404,7 @@ export async function resendVerification(input: {
 
   const parsed = ResendVerificationSchema.safeParse(input)
   if (!parsed.success) {
-    return { ok: false, message: 'Adresse email invalide.' }
+    return { ok: false, message: `${INVALID_EMAIL_MESSAGE}.` }
   }
   const email = parsed.data.email.trim().toLowerCase()
 
@@ -405,7 +430,8 @@ export async function resendVerification(input: {
     return { ok: true, message: NEUTRAL_REGISTRATION_MESSAGE }
   }
 
-  const sent = await dispatchVerificationEmail(email, '')
+  const awaiting = await awaitsConfirmation(email)
+  const sent = awaiting && await dispatchVerificationEmail(email, '')
 
   await logAuditEvent({
     eventType:    'user.verification_resent',
@@ -413,7 +439,7 @@ export async function resendVerification(input: {
     subjectEmail: email,
     method:       'self_service',
     outcome:      sent ? 'success' : 'failure',
-    reason:       sent ? null : 'token generation or delivery failed',
+    reason:       sent ? null : awaiting ? 'token generation or delivery failed' : 'no account awaiting confirmation',
     ip,
     userAgent,
   })
