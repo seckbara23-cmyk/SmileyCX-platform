@@ -4,9 +4,10 @@ import { CheckCircle, ArrowRight, Users, Award, BookOpen, Monitor } from 'lucide
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = {
-  title: 'À propos — XP Client Academy',
+  title: 'À propos',
   description:
     "Découvrez la mission, l'histoire et les valeurs de XP Client Academy — la plateforme de formation en expérience client pour les professionnels d'Afrique de l'Ouest.",
+  alternates: { canonical: '/about' },
 }
 
 export default function AboutPage() {
@@ -53,7 +54,7 @@ export default function AboutPage() {
                   "10+ années d'expertise en expérience client",
                   'Formations adaptées au marché local',
                   'Approche pratique et immédiatement applicable',
-                  'Certificats de réussite reconnus',
+                  'Certificats de réussite vérifiables en ligne',
                 ].map((item) => (
                   <div key={item} className="flex items-start gap-2 text-sm text-dark">
                     <CheckCircle className="w-4 h-4 text-success shrink-0 mt-0.5" /> {item}
@@ -66,7 +67,7 @@ export default function AboutPage() {
             <div className="grid gap-4">
               {[
                 { icon: Monitor,  title: 'Cours 100% en ligne',    desc: "Accessibles à tout moment, depuis n'importe quel appareil." },
-                { icon: Award,    title: 'Certificat inclus',       desc: 'Obtenez une reconnaissance officielle à la fin de votre parcours.' },
+                { icon: Award,    title: 'Certificat inclus',       desc: 'Obtenez un certificat de réussite à la fin des formations qui en délivrent un.' },
                 { icon: Users,    title: 'Adapté au terrain local', desc: 'Cas réels issus du contexte sénégalais et ouest-africain.' },
                 { icon: BookOpen, title: 'Mises à jour continues',  desc: 'Contenu enrichi régulièrement par des experts CX.' },
               ].map(({ icon: Icon, title, desc }) => (
@@ -133,7 +134,7 @@ export default function AboutPage() {
         <div className="cx-container max-w-4xl">
 
           <div className="mb-6">
-            <span className="text-xs font-bold text-secondary uppercase tracking-widest">R&eacute;seau</span>
+            <span className="text-xs font-bold text-secondary-ink uppercase tracking-widest">R&eacute;seau</span>
             <h2 className="text-2xl font-extrabold text-dark mt-1 mb-2">R&eacute;seau d&apos;experts</h2>
             <p className="text-cx-gray text-sm max-w-xl">
               XP Client Academy s&apos;appuie sur un r&eacute;seau de praticiens CX pour enrichir ses contenus

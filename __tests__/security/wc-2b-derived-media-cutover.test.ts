@@ -257,7 +257,8 @@ describe('WC-2B — trusted server and admin paths keep what they need', () => {
   it('the media route still resolves the object path itself, with the service role', () => {
     const r = read(ROUTE_PATH)
     expect(r).toMatch(/createAdminClient/)
-    expect(r).toMatch(/select\('id, video_object_path, pdf_object_path, subtitle_object_path/)
+    // CX-RAPID-09 LIV-09 adds the lesson title, for the PDF download name.
+    expect(r).toMatch(/select\('id, title, video_object_path, pdf_object_path, subtitle_object_path/)
     expect(r).toMatch(/resolveCourseAccessById/)
     expect(r).toMatch(/signObject\(/)
     expect(r).toMatch(/NextResponse\.redirect\(signed, 302\)/)

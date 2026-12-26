@@ -73,7 +73,7 @@ export default function AutoAdvanceBanner({
           <div className="flex items-center gap-2 mt-3 flex-wrap">
             <button
               onClick={skipNow}
-              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-success text-white text-xs font-bold rounded-lg hover:opacity-90 active:scale-[0.98] transition-all"
+              className="flex items-center gap-1.5 px-3.5 py-1.5 bg-success-ink text-white text-xs font-bold rounded-lg hover:opacity-90 active:scale-[0.98] transition-all"
             >
               Passer maintenant <ChevronRight className="w-3.5 h-3.5" />
             </button>

@@ -5,6 +5,7 @@ import { LEGAL_NOTICE } from '@/lib/legal/documents'
 export const metadata: Metadata = {
   title: 'Mentions légales',
   description: 'Mentions légales de XP Client Academy.',
+  alternates: { canonical: '/mentions-legales' },
 }
 
 /** Legal notice, version 1.0 (XP-LAUNCH-FINAL-11). */

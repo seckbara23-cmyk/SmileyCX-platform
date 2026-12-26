@@ -381,3 +381,17 @@
   0%,100% { transform: translateY(0px); }
   50%     { transform: translateY(-18px); }
 }
+
+/* iPhones zoom the whole page when a field smaller than 16px gets the focus, and
+   stay zoomed. On small screens every text field is 16px, whatever its class. */
+@media (max-width: 767px) {
+  input:not([type='checkbox']):not([type='radio']),
+  select:not([multiple]),
+  textarea:not([hidden]) { font-size: 16px; }
+}
+
+/* The charter's grey reads at 4.8:1 on white but 4.4:1 on the grey ground, just
+   under the 4.5:1 small text needs. A shade darker there, and only there.
+   `:where` adds no weight, so hover colours keep winning. */
+:where(.bg-light) .text-cx-gray,
+.text-cx-gray:where(.bg-light) { color: #596980; }

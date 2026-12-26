@@ -8,6 +8,7 @@ import { cleanOffer, initialProspectKind } from '@/lib/prospects/request'
 export const metadata: Metadata = {
   title: 'Contact',
   description: 'Contactez XP Client Academy pour toute question sur nos formations en expérience client.',
+  alternates: { canonical: '/contact' },
 }
 
 interface Props { searchParams: Promise<{ service?: string; offre?: string; type?: string }> }
@@ -84,7 +85,7 @@ export default async function ContactPage({ searchParams }: Props) {
                   Bientôt disponible
                 </span>
               </div>
-              <p className="text-xs text-cx-gray leading-relaxed">
+              <p className="text-xs text-dark/80 leading-relaxed">
                 Les formations en présentiel seront proposées prochainement.
               </p>
             </div>

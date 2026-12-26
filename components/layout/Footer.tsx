@@ -137,7 +137,7 @@ export default function Footer() {
 
         {/* ── Bottom row ───────────────────────────────────────────────── */}
         <hr className="border-white/10 mt-10 mb-5" />
-        <div className="flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-white/40">
+        <div className="flex flex-col sm:flex-row justify-between items-center gap-3 text-xs text-white/60">
           <p>© {year} {BRAND_LEGAL_NAME} — {BRAND_LEGAL_ENTITY}. Tous droits réservés.</p>
           {/* XP-LAUNCH-FINAL-11: the four legal texts, version 1.0 (CGU/CGV « liens en pied de page »). */}
           <div className="flex flex-wrap justify-center gap-4">
@@ -152,7 +152,7 @@ export default function Footer() {
             href="https://teranga-tech.com"
             target="_blank"
             rel="noopener noreferrer"
-            className="text-[11px] text-white/25 hover:text-white/50 transition-colors duration-200 tracking-wide"
+            className="text-[11px] text-white/50 hover:text-white/70 transition-colors duration-200 tracking-wide"
           >
             Plateforme conçue par Teranga Technologies
           </a>

@@ -63,7 +63,7 @@ const log = createLogger('learn/assessment')
  * submission with `user_id`, `quiz_id` and `created_at`, so the count is a
  * `count(*)` — the smallest possible change being none at all.
  */
-export const FINAL_EXAM_MAX_ATTEMPTS = 3
+export { FINAL_EXAM_MAX_ATTEMPTS } from '@/lib/learn/exam-attempts'
 
 /** Formative quizzes are unlimited; only exams carry a budget. */
 export type AssessmentKind = 'final_exam' | 'formative'

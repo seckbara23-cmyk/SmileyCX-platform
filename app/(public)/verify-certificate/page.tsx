@@ -3,8 +3,9 @@ import type { Metadata } from 'next'
 import VerifyByNumberForm from './VerifyByNumberForm'
 
 export const metadata: Metadata = {
-  title: 'Vérifier un certificat — XP Client Academy',
+  title: 'Vérifier un certificat',
   description: 'Vérifiez l’authenticité d’un certificat XP Client Academy à partir de son numéro.',
+  alternates: { canonical: '/verify-certificate' },
 }
 
 /**
@@ -22,7 +23,7 @@ export default function VerifyCertificateByNumberPage() {
         <div className="text-center mb-8">
           <Link href="/" className="inline-block">
             <p className="text-2xl font-extrabold text-primary">
-              XP<span className="text-secondary"> Client</span>{' '}
+              XP<span className="text-secondary-ink"> Client</span>{' '}
               <span className="text-base font-semibold text-cx-gray">Academy</span>
             </p>
           </Link>

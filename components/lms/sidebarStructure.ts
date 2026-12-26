@@ -1,4 +1,18 @@
-import type { SidebarModuleRow, SidebarLessonRow } from './LessonSidebar'
+// CX-RAPID-09 S2-17: the constraints below are the minimal STRUCTURAL shape
+// the ordering reads, not the sidebar's full row types. The dashboard and the
+// course page build their "Commencer / Continuer" target from this same
+// sequence, from rows that carry no lesson body; the sidebar rows still fit.
+export interface StructureLesson {
+  id: string
+  slug?: string | null
+  title?: string | null
+  order_index: number
+}
+export interface StructureModule {
+  id: string
+  order_index: number
+  lessons: StructureLesson[]
+}
 
 // ── Standalone (intro) detection ──────────────────────────────────────────────
 //
@@ -20,11 +34,11 @@ import type { SidebarModuleRow, SidebarLessonRow } from './LessonSidebar'
 // navigation sequence is derived here rather than rebuilt by each caller, so the
 // sidebar and the prev/next controls cannot drift apart.
 
-export function isStandaloneModule(mod: SidebarModuleRow): boolean {
+export function isStandaloneModule(mod: StructureModule): boolean {
   return mod.order_index === 0
 }
 
-export function isIntroLesson(lesson: SidebarLessonRow): boolean {
+export function isIntroLesson(lesson: StructureLesson): boolean {
   const slug = (lesson.slug ?? '').toLowerCase().trim()
   if (slug === 'introduction' || slug === 'intro') return true
   return /^introduction\b/i.test((lesson.title ?? '').trim())
@@ -45,20 +59,20 @@ const byIndexThenId = (
   ai: number, bi: number, aid: string, bid: string,
 ): number => (ai !== bi ? ai - bi : aid < bid ? -1 : aid > bid ? 1 : 0)
 
-export function compareLessons(a: SidebarLessonRow, b: SidebarLessonRow): number {
+export function compareLessons(a: StructureLesson, b: StructureLesson): number {
   return byIndexThenId(a.order_index, b.order_index, a.id, b.id)
 }
 
-export function compareModules(a: SidebarModuleRow, b: SidebarModuleRow): number {
+export function compareModules(a: StructureModule, b: StructureModule): number {
   return byIndexThenId(a.order_index, b.order_index, a.id, b.id)
 }
 
-export interface StandaloneLesson<L extends SidebarLessonRow = SidebarLessonRow> {
+export interface StandaloneLesson<L extends StructureLesson = StructureLesson> {
   lesson:   L
   moduleId: string // owning module — kept so the lesson's URL never changes
 }
 
-export interface SidebarStructure<M extends SidebarModuleRow = SidebarModuleRow> {
+export interface SidebarStructure<M extends StructureModule = StructureModule> {
   /** Lessons rendered before the module list (in deterministic order). */
   standalone: StandaloneLesson<M['lessons'][number]>[]
   /** Modules rendered as numbered sections, with intro lessons removed. */
@@ -73,7 +87,7 @@ export interface SidebarStructure<M extends SidebarModuleRow = SidebarModuleRow>
  * Pure: the same input always yields the same output, which is what keeps the
  * Introduction in place across a refresh or a re-entry into the course.
  */
-export function buildSidebarStructure<M extends SidebarModuleRow>(
+export function buildSidebarStructure<M extends StructureModule>(
   modules: M[],
 ): SidebarStructure<M> {
   type L = M['lessons'][number]
@@ -114,7 +128,7 @@ export function buildSidebarStructure<M extends SidebarModuleRow>(
  * not in the page so that prev/next, auto-advance and the sidebar are the same
  * sequence by construction.
  */
-export function buildLessonSequence<M extends SidebarModuleRow>(
+export function buildLessonSequence<M extends StructureModule>(
   modules: M[],
 ): Array<M['lessons'][number] & { module: M }> {
   const structure  = buildSidebarStructure(modules)
