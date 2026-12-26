@@ -178,7 +178,7 @@ export default function LessonNavigation({
       return (
         <Link
           href={`/learn/${courseSlug}/${nextLesson.module.id}/${nextLesson.id}`}
-          className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary/20 border border-primary/30 text-primary text-sm font-semibold hover:bg-primary/30 transition-colors active:scale-[0.97]"
+          className="flex items-center gap-1.5 px-3 py-2 rounded-lg bg-primary border border-white/25 text-white text-sm font-semibold hover:bg-primary/80 transition-colors active:scale-[0.97]"
         >
           <span className="text-xs">Suivante</span>
           <ChevronRight className="w-4 h-4" />
@@ -257,13 +257,13 @@ export default function LessonNavigation({
         {canComplete && !completed && (
           <button
             onClick={onMarkComplete}
-            className="flex-1 max-w-[200px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-success/20 border border-success/30 text-success text-xs font-semibold hover:bg-success/30 transition-colors"
+            className="flex-1 max-w-[200px] flex items-center justify-center gap-1.5 px-3 py-2 rounded-lg bg-success/20 border border-success/30 text-green-400 text-xs font-semibold hover:bg-success/30 transition-colors"
           >
             <CheckCircle className="w-3.5 h-3.5" /> Terminer
           </button>
         )}
         {canComplete && completed && !isLastLesson && (
-          <div className="flex-1 max-w-[200px] flex items-center justify-center gap-1.5 text-success/60 text-xs font-medium">
+          <div className="flex-1 max-w-[200px] flex items-center justify-center gap-1.5 text-green-400 text-xs font-medium">
             <CheckCircle className="w-3.5 h-3.5" />
             <span>Complétée</span>
           </div>

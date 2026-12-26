@@ -246,6 +246,14 @@ describe('S2-11 / S2-21 · lesson navigation', () => {
     expect(screen.queryByText(/Quiz requis pour continuer/)).toBeNull()
   })
 
+  it('« Suivante » in the phone bar is white on its own ground, not navy on a dark bar', () => {
+    render(<LessonNavigation {...props} nextLesson={{ id: 'n', title: 'N', module: { id: 'm1' } } as never} nextStep={null} />)
+    const next = screen.getByText('Suivante').closest('a')!
+    expect(next).toHaveAttribute('href', '/learn/c1-f1/m1/n')
+    expect(next.className).toMatch(/(^| )bg-primary( |$)/)
+    expect(next.className).toMatch(/(^| )text-white( |$)/)
+  })
+
   it('the "progress is saved" caption is readable: 14 px, contrast ≥ 4.5:1', () => {
     render(<LessonNavigation {...props} nextStep={null} />)
     const caption = screen.getByText('Votre progression est sauvegardée automatiquement.')

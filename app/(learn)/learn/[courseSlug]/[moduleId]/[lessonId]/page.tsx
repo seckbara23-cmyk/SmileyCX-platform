@@ -604,7 +604,7 @@ export default function LessonPlayerPage() {
   // ── Loading / error ────────────────────────────────────────────────────────
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/40 gap-3">
+      <div className="flex items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/70 gap-3">
         <Loader2 className="w-5 h-5 animate-spin" />
         <span className="text-sm">Chargement…</span>
       </div>
@@ -613,7 +613,7 @@ export default function LessonPlayerPage() {
 
   if (!lesson) {
     return (
-      <div className="flex flex-col items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/40 gap-4">
+      <div className="flex flex-col items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/70 gap-4">
         {/*
           UX-1 — this is NOT a missing-lesson state.
 
@@ -686,7 +686,7 @@ export default function LessonPlayerPage() {
             <List className="w-5 h-5" />
           </button>
           <div className="flex-1 min-w-0">
-            <p className="text-xs text-white/45 truncate">{activeIsStandalone ? 'Introduction' : module?.title}</p>
+            <p className="text-xs text-white/70 truncate">{activeIsStandalone ? 'Introduction' : module?.title}</p>
             <p className="text-sm font-semibold text-white truncate">{lesson.title}</p>
           </div>
           {/* XPA-8 B-2.6 — was `!PILOT_MODE &&`. The badge reports a fact about
@@ -754,7 +754,7 @@ export default function LessonPlayerPage() {
                 />
               )
             ) : (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-white/40 gap-4">
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-white/70 gap-4">
                 <div className="w-20 h-20 rounded-full bg-white/10 flex items-center justify-center">
                   <svg className="w-10 h-10" fill="currentColor" viewBox="0 0 24 24">
                     <path d="M8 5v14l11-7z" />
@@ -783,7 +783,7 @@ export default function LessonPlayerPage() {
             <h1 className="text-2xl font-extrabold text-white mb-1.5">{lesson.title}</h1>
 
             {/* Lesson metadata strip */}
-            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mb-6 text-[11px] text-white/35 font-medium select-none leading-relaxed">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 mb-6 text-xs text-white/65 font-medium select-none leading-relaxed">
               {activeIsStandalone ? (
                 <span>Introduction</span>
               ) : moduleNumber > 0 && (
