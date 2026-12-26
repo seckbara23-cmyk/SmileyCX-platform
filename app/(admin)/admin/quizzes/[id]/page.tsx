@@ -1,3 +1,4 @@
+import ConfirmedAction from '@/components/admin/ConfirmedAction'
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
@@ -296,15 +297,13 @@ export default async function AdminQuizDetailPage({
           <Trash2 className="w-4 h-4 text-red-500" /> Zone de danger
         </h2>
         <p className="text-xs text-gray-400 mb-4">Supprimer ce quiz et toutes ses questions.</p>
-        <form action={deleteQuiz}>
-          <input type="hidden" name="quizId" value={quiz.id} />
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
-          >
-            Supprimer ce quiz
-          </button>
-        </form>
+        <ConfirmedAction
+          action={deleteQuiz} name="quizId" value={quiz.id}
+          question="Supprimer ce quiz, ses questions et les résultats des apprenants ? Cette action est irréversible."
+          className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
+        >
+          Supprimer ce quiz
+        </ConfirmedAction>
       </div>
     </div>
   )

@@ -38,6 +38,8 @@ export type AuditEventType =
   | 'entitlement.reinstated'
   | 'entitlement.revoked'
   | 'entitlement.cancelled'
+  // The whole payment list, with names and addresses, left as a file.
+  | 'payments.exported'
   | 'entitlement.expired'
   // UAT-ACCESS-01 — the ACADEMIC record being initialised for a learner the
   // entitlement seam has already authorized. Deliberately named apart from the

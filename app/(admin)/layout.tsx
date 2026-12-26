@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getOwnerSession } from '@/lib/auth/owner'
+import MobileMenu from '@/components/admin/MobileMenu'
 import {
   LayoutDashboard, BookOpen, Users, CreditCard, Award,
   FileQuestion, LogOut, ExternalLink, Layers, TrendingUp, GraduationCap, MessageSquare, Dumbbell, Library, Mic,
@@ -52,11 +53,51 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const displayName = profile?.full_name || profile?.email || session.user.email || 'Admin'
 
+  const nav = (
+    <nav className="flex-1 p-2 space-y-0.5">
+      {ADMIN_NAV.map(({ href, label, icon: Icon }) => (
+        <Link
+          key={href}
+          href={href}
+          className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/60 hover:text-white hover:bg-white/[0.07] transition-colors"
+        >
+          <Icon className="w-4 h-4 shrink-0" />
+          {label}
+        </Link>
+      ))}
+    </nav>
+  )
+  const footer = (
+    <div className="p-3 border-t border-white/[0.06] space-y-1">
+      <Link
+        href="/admin/organizations"
+        className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-white/40 hover:text-white/70 transition-colors"
+      >
+        <ExternalLink className="w-3.5 h-3.5" /> App
+      </Link>
+      <form action="/api/auth/signout" method="POST">
+        <button
+          type="submit"
+          className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-white/40 hover:text-red-400 transition-colors text-left"
+        >
+          <LogOut className="w-3.5 h-3.5" /> Déconnexion
+        </button>
+      </form>
+      <p className="px-3 pt-1 text-[10px] text-white/20 truncate">{displayName}</p>
+      <p className="px-3 pb-1 text-[9px] text-white/15 truncate">
+        by Teranga Technologies
+      </p>
+    </div>
+  )
+
   return (
-    <div className="flex h-[100dvh] bg-light overflow-hidden">
+    <div className="flex flex-col lg:flex-row h-[100dvh] bg-light overflow-hidden">
+
+      {/* On a phone the menu took more than half the screen; it now opens on demand. */}
+      <MobileMenu>{nav}{footer}</MobileMenu>
 
       {/* ── Sidebar ───────────────────────────────────────────────── */}
-      <aside className="w-56 shrink-0 bg-[#0f1117] text-white flex flex-col overflow-y-auto">
+      <aside className="hidden lg:flex w-56 shrink-0 bg-[#0f1117] text-white flex-col overflow-y-auto">
 
         {/* Logo */}
         <div className="px-4 py-4 border-b border-white/[0.06]">
@@ -68,41 +109,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
           </p>
         </div>
 
-        {/* Nav */}
-        <nav className="flex-1 p-2 space-y-0.5">
-          {ADMIN_NAV.map(({ href, label, icon: Icon }) => (
-            <Link
-              key={href}
-              href={href}
-              className="flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium text-white/60 hover:text-white hover:bg-white/[0.07] transition-colors"
-            >
-              <Icon className="w-4 h-4 shrink-0" />
-              {label}
-            </Link>
-          ))}
-        </nav>
+        {nav}
 
-        {/* Footer */}
-        <div className="p-3 border-t border-white/[0.06] space-y-1">
-          <Link
-            href="/admin/organizations"
-            className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-white/40 hover:text-white/70 transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5" /> App
-          </Link>
-          <form action="/api/auth/signout" method="POST">
-            <button
-              type="submit"
-              className="w-full flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs text-white/40 hover:text-red-400 transition-colors text-left"
-            >
-              <LogOut className="w-3.5 h-3.5" /> Déconnexion
-            </button>
-          </form>
-          <p className="px-3 pt-1 text-[10px] text-white/20 truncate">{displayName}</p>
-          <p className="px-3 pb-1 text-[9px] text-white/15 truncate">
-            by Teranga Technologies
-          </p>
-        </div>
+        {footer}
       </aside>
 
       {/* ── Main ──────────────────────────────────────────────────── */}

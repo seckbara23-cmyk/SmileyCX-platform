@@ -23,6 +23,24 @@ export async function deleteUser(formData: FormData) {
 
   const adminClient = createAdminClient()
 
+  // A customer who paid is never deleted from here. The payment row would stay,
+  // without its owner, while the access it bought, the certificates and the
+  // record of the accepted conditions would all be erased.
+  const { data: paid, error: paidError } = await adminClient
+    .from('payments')
+    .select('id')
+    .eq('user_id', userId)
+    .in('status', ['completed', 'refunded', 'pending', 'processing'])
+    .limit(1)
+  if (paidError || (paid ?? []).length > 0) {
+    const refusal = paidError ? 'unreadable' : 'has_payment'
+    await logAuditEvent({
+      eventType: 'user.deleted', actorType: 'admin', actorId: admin.id, actorEmail: admin.email,
+      subjectUserId: userId, method: 'admin_panel', outcome: 'failure', reason: `refused: ${refusal}`,
+    })
+    redirect(`/admin/users/${encodeURIComponent(userId)}?refus=${refusal}`)
+  }
+
   // Snapshot the subject before it is destroyed (evidence preservation).
   const { data: subject } = await adminClient
     .from('profiles')

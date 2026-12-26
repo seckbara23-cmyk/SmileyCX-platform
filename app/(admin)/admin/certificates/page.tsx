@@ -16,7 +16,7 @@ const PAGE_SIZE = 25
 const SITE_URL = PUBLIC_SITE_URL
 
 interface PageProps {
-  searchParams?: Promise<{ q?: string; course?: string; status?: string; pdf?: string; page?: string }>
+  searchParams?: Promise<{ q?: string; course?: string; status?: string; page?: string }>
 }
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -34,12 +34,6 @@ function statusBadge(status: string) {
   return { cls: map[status] ?? 'bg-gray-100 text-gray-500', label: labels[status] ?? status }
 }
 
-function pdfBadge(url: string | null) {
-  return url
-    ? { cls: 'bg-green-100 text-green-700', label: 'Généré' }
-    : { cls: 'bg-amber-100 text-amber-700', label: 'Manquant' }
-}
-
 export default async function AdminCertificatesPage({ searchParams: searchParamsPromise }: PageProps) {
   const searchParams = await searchParamsPromise
 
@@ -49,14 +43,13 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
   const q          = searchParams?.q?.trim() ?? ''
   const courseFilter  = searchParams?.course ?? ''
   const statusFilter  = searchParams?.status ?? ''
-  const pdfFilter     = searchParams?.pdf ?? ''
   const page          = Math.max(1, parseInt(searchParams?.page ?? '1', 10))
 
   // ── Fetch all certificates with joins ──────────────────────────────────
   // Admin client bypasses RLS, limit 1000 is safe for pilot scale
   const { data: allCerts } = await supabase
     .from('certificates')
-    .select('id, certificate_number, issued_at, status, pdf_url, user_id, course_id, profiles(full_name, email), courses(id, title, slug)')
+    .select('id, certificate_number, issued_at, status, user_id, course_id, profiles(full_name, email), courses(id, title, slug)')
     .order('issued_at', { ascending: false })
     .limit(1000)
 
@@ -65,7 +58,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
     certificate_number: string
     issued_at: string
     status: string
-    pdf_url: string | null
     user_id: string
     course_id: string
     profiles: { full_name: string | null; email: string } | null
@@ -79,7 +71,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
       certificate_number: r.certificate_number as string,
       issued_at:          r.issued_at as string,
       status:             (r.status as string) ?? 'valid',
-      pdf_url:            r.pdf_url as string | null,
       user_id:            r.user_id as string,
       course_id:          r.course_id as string,
       profiles:           Array.isArray(r.profiles)
@@ -104,8 +95,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
     }
     if (courseFilter   && c.course_id !== courseFilter) return false
     if (statusFilter   && c.status    !== statusFilter)  return false
-    if (pdfFilter === 'generated' && !c.pdf_url)         return false
-    if (pdfFilter === 'missing'   && c.pdf_url)          return false
     return true
   })
 
@@ -118,7 +107,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
   const now         = new Date()
   const monthStart  = new Date(now.getFullYear(), now.getMonth(), 1).toISOString()
   const thisMonth   = certs.filter(c => c.issued_at >= monthStart).length
-  const missingPdf  = certs.filter(c => !c.pdf_url).length
   const validCount  = certs.filter(c => c.status === 'valid').length
   const revokedCount = certs.filter(c => c.status === 'revoked').length
 
@@ -141,7 +129,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
     if (q)            params.set('q', q)
     if (courseFilter) params.set('course', courseFilter)
     if (statusFilter) params.set('status', statusFilter)
-    if (pdfFilter)    params.set('pdf', pdfFilter)
     params.set('page', String(p))
     return `/admin/certificates?${params.toString()}`
   }
@@ -162,13 +149,12 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
       </div>
 
       {/* Stats cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4">
         {[
           { label: 'Total émis',      value: certs.length,   color: 'text-primary bg-primary/10' },
           { label: 'Ce mois-ci',      value: thisMonth,      color: 'text-secondary bg-secondary/10' },
           { label: 'Valides',         value: validCount,     color: 'text-success bg-success/10' },
           { label: 'Révoqués',        value: revokedCount,   color: 'text-red-600 bg-red-100' },
-          { label: 'PDF manquants',   value: missingPdf,     color: 'text-amber-700 bg-amber-100' },
         ].map(({ label, value, color }) => (
           <div key={label} className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
             <p className={`text-2xl font-extrabold ${color.split(' ')[0]}`}>{value}</p>
@@ -198,7 +184,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
         currentQ={q}
         currentCourse={courseFilter}
         currentStatus={statusFilter}
-        currentPdf={pdfFilter}
       />
 
       {/* Table */}
@@ -207,33 +192,31 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
           <div className="py-20 text-center text-gray-400">
             <GraduationCap className="w-10 h-10 mx-auto mb-3 opacity-30" />
             <p className="text-sm font-medium">Aucun certificat trouvé</p>
-            {(q || courseFilter || statusFilter || pdfFilter) && (
+            {(q || courseFilter || statusFilter) && (
               <p className="text-xs mt-1">Essayez de modifier vos filtres</p>
             )}
           </div>
         ) : (
           <>
             {/* Desktop header */}
-            <div className="hidden lg:grid lg:grid-cols-[1fr_160px_140px_90px_80px_100px] gap-3 px-5 py-3 bg-gray-50 text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100">
+            <div className="hidden lg:grid lg:grid-cols-[1fr_160px_140px_90px_100px] gap-3 px-5 py-3 bg-gray-50 text-xs font-bold text-gray-400 uppercase tracking-wider border-b border-gray-100">
               <span>Apprenant / Formation</span>
               <span>N° Certificat</span>
               <span>Émis le</span>
               <span>Statut</span>
-              <span>PDF</span>
               <span>Actions</span>
             </div>
 
             <div className="divide-y divide-gray-50">
               {paginated.map(cert => {
                 const { cls: sBadge, label: sLabel } = statusBadge(cert.status)
-                const { cls: pBadge, label: pLabel } = pdfBadge(cert.pdf_url)
                 const verifyUrl = `${SITE_URL}/verify-certificate/${cert.id}`
 
                 return (
                   <div key={cert.id} className="hover:bg-gray-50/60 transition-colors">
 
                     {/* Desktop row */}
-                    <div className="hidden lg:grid lg:grid-cols-[1fr_160px_140px_90px_80px_100px] gap-3 px-5 py-3.5 items-center">
+                    <div className="hidden lg:grid lg:grid-cols-[1fr_160px_140px_90px_100px] gap-3 px-5 py-3.5 items-center">
                       <div className="min-w-0">
                         <p className="text-sm font-semibold text-gray-800 truncate">
                           {cert.profiles?.full_name || cert.profiles?.email || '—'}
@@ -247,9 +230,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
                       </span>
                       <span className={`inline-block text-[11px] font-bold px-2 py-0.5 rounded-full ${sBadge}`}>
                         {sLabel}
-                      </span>
-                      <span className={`inline-block text-[11px] font-semibold px-2 py-0.5 rounded-full ${pBadge}`}>
-                        {pLabel}
                       </span>
                       <div className="flex items-center gap-1.5">
                         <Link
@@ -273,7 +253,6 @@ export default async function AdminCertificatesPage({ searchParams: searchParams
                         </div>
                         <div className="flex flex-col items-end gap-1 shrink-0">
                           <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full ${sBadge}`}>{sLabel}</span>
-                          <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${pBadge}`}>{pLabel}</span>
                         </div>
                       </div>
                       <div className="flex items-center justify-between mt-1">
