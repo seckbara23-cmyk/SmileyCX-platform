@@ -40,7 +40,7 @@
  * the same code.
  */
 import { buildLessonSequence, type StructureModule, type StructureLesson } from '@/components/lms/sidebarStructure'
-import { coursePageHref, finalExamHref, lessonHref, moduleQuizHref } from '@/lib/learn/routes'
+import { coursePageHref, finalExamHref, learnEntryHref, lessonHref, moduleQuizHref } from '@/lib/learn/routes'
 
 export interface OutlineLesson extends StructureLesson {
   /** Used only to recognise "watched to the end". Approximate, may be null. */
@@ -205,6 +205,18 @@ export function resolveCourseEntry(i: CourseEntryInput): CourseEntry {
   const first   = ordered.find(e => !i.completedLessonIds.has(e.lesson.id))!
   return lessonEntry(i, first, anyDone || last ? 'lesson' : 'start')
     ?? { kind: 'start', href: coursePageHref(i.courseSlug) }
+}
+
+/**
+ * Where « Revoir » goes: the first lesson, in the player's order.
+ *
+ * Not `resolveCourseEntry`: that is the NEXT step, which for a finished course
+ * is a quiz or the certificate. A learner who re-reads during their access
+ * needs the lessons themselves.
+ */
+export function reviewHref(courseSlug: string, modules: readonly OutlineModule[]): string {
+  const first = orderedLessons(modules)[0]
+  return learnEntryHref(courseSlug, null, first ? lessonHref(courseSlug, moduleRef(first.module), first.lesson.id) : null)
 }
 
 /** The French label of the CTA for an entry. One place, so pages cannot disagree. */

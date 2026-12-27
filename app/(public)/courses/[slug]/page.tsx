@@ -27,7 +27,7 @@ import { PUBLIC_PATHWAYS_VISIBLE } from '@/lib/catalogue/visibility'
 import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
 import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
 import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
-import { resolveCourseEntry, orderedLessons } from '@/lib/learn/resume'
+import { resolveCourseEntry, orderedLessons, reviewHref } from '@/lib/learn/resume'
 import type { Metadata } from 'next'
 
 const COURSE_META: Record<string, { number: number; objectives: string[]; image: string }> = {
@@ -614,11 +614,17 @@ export default async function CourseDetailPage({ params }: Props) {
                       : accessRequestLabel}
                   </Link>
                 )}
+                {/* Every lesson done: the main button is a quiz, the exam or the
+                    certificate, so this one leads back to the lessons. */}
                 <a
-                  href="#curriculum"
+                  href={mayContinue && enrolledProgress?.progression?.lessonsComplete && enrolledProgress.nextStep !== 'done'
+                    ? reviewHref(slug, modules as any)
+                    : '#curriculum'}
                   className="inline-flex items-center justify-center gap-2 px-7 py-3.5 border-2 border-primary/20 text-primary font-semibold rounded-cx hover:bg-primary/5 transition-colors text-sm"
                 >
-                  Voir le programme
+                  {mayContinue && enrolledProgress?.progression?.lessonsComplete && enrolledProgress.nextStep !== 'done'
+                    ? 'Revoir les leçons'
+                    : 'Voir le programme'}
                 </a>
               </div>
 

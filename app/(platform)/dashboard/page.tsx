@@ -9,7 +9,7 @@ import { evaluateCertificateEligibility, type CertificateVerdict } from '@/lib/c
 import IssueCertificateButton from '@/components/certificates/IssueCertificateButton'
 import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
 import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
-import { courseEntryLabel, resolveCourseEntry, orderedLessons, type CourseEntryKind, type OutlineModule } from '@/lib/learn/resume'
+import { courseEntryLabel, resolveCourseEntry, orderedLessons, reviewHref, type CourseEntryKind, type OutlineModule } from '@/lib/learn/resume'
 import type { Metadata } from 'next'
 
 /** One row of the learner-safe `my_course_access` view (migration 037). */
@@ -165,6 +165,7 @@ export default async function DashboardPage() {
   type ProgressRow = {
     enrollment:  DashboardEnrollment
     progression: CourseProgression | null
+    reviewUrl:   string
     continueUrl: string
     entryKind:   CourseEntryKind
     certificate: CertificateVerdict | null
@@ -193,7 +194,7 @@ export default async function DashboardPage() {
   const progressData: ProgressRow[] = activeEnrollments.map(e => {
     const course = e.courses
     if (!course) {
-      return { enrollment: e, progression: null, continueUrl: '/courses', entryKind: 'start' as const, certificate: null }
+      return { enrollment: e, progression: null, continueUrl: '/courses', reviewUrl: '/courses', entryKind: 'start' as const, certificate: null }
     }
     const modules   = course.modules ?? []
     const lessonIds = orderedLessons(modules).map(x => x.lesson.id)
@@ -228,7 +229,7 @@ export default async function DashboardPage() {
       finalExamId,
       passedQuizIds,
     })
-    return { enrollment: e, progression, continueUrl: entry.href, entryKind: entry.kind, certificate }
+    return { enrollment: e, progression, continueUrl: entry.href, entryKind: entry.kind, reviewUrl: reviewHref(course.slug, modules), certificate }
   })
 
   const courseSlugById = new Map(
@@ -391,7 +392,7 @@ export default async function DashboardPage() {
               <CheckCircle className="w-3.5 h-3.5 text-success" /> Formations terminées
             </h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-              {completedCourses.map(({ enrollment, progression, continueUrl, certificate }) => {
+              {completedCourses.map(({ enrollment, progression, reviewUrl, certificate }) => {
                 const c = enrollment.courses
                 if (!c) return null
                 const cert = (certs ?? []).find(ct => {
@@ -410,7 +411,7 @@ export default async function DashboardPage() {
                     {progression && <CourseProgressSummary className="mb-3" progression={progression} />}
                     <div className="flex gap-2">
                       <Link
-                        href={continueUrl}
+                        href={reviewUrl}
                         className="flex-1 flex items-center justify-center gap-1.5 px-3 py-2 bg-light border border-black/[0.08] text-cx-gray font-semibold rounded-cx hover:bg-white transition-colors text-sm"
                       >
                         Revoir
@@ -484,7 +485,7 @@ export default async function DashboardPage() {
                     Votre accès à cette formation n&apos;est plus actif.
                   </p>
                   <p className="text-[11px] text-cx-gray/80 leading-relaxed">
-                    Votre progression, vos résultats et vos certificats sont conservés.
+                    Votre progression, vos résultats et vos certificats sont conservés.{' '}
                     <Link href="/contact" className="underline">Contactez-nous</Link> pour rétablir votre accès.
                   </p>
                   {courseSlugById.get(a.course_id) && (

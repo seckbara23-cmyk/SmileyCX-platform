@@ -207,7 +207,7 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
             <XCircle className="w-14 h-14 text-error mx-auto mb-4" aria-hidden="true" />
             <h1 className="text-2xl font-extrabold text-primary mb-3">Paiement non abouti</h1>
             <p className="text-cx-gray">
-              Ce paiement n&apos;a pas été finalisé. Si un montant a néanmoins été débité,
+              Ce paiement n&apos;a pas été finalisé. Si un montant a néanmoins été débité,{' '}
               <Link href="/contact" className="underline text-primary">contactez-nous</Link> en indiquant la référence
               ci-dessous : nous le vérifierons
               auprès de notre prestataire de paiement. Vous pouvez réessayer depuis le catalogue.
