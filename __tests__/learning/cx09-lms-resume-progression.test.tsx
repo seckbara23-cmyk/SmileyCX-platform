@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
 import {
-  resolveCourseEntry, courseEntryLabel, formatPosition, latestOpen,
+  resolveCourseEntry, courseEntryLabel, formatPosition, latestOpen, reviewHref,
   type OutlineModule, type CourseEntryInput,
 } from '@/lib/learn/resume'
 import {
@@ -118,6 +118,32 @@ describe('S2-17 · « Continuer » opens the last lesson left', () => {
       .toBe('final-exam')
     expect(resolveCourseEntry(input({ completedLessonIds: all, passedQuizIds: new Set(['q1', 'q2', 'exam']) })))
       .toEqual({ kind: 'certificate', href: '/certificate/c1-f1' })
+  })
+})
+
+describe('« Revoir » a finished course opens its lessons, not the certificate', () => {
+  it('goes to the first lesson in the player order, whatever order the rows arrive in', () => {
+    expect(reviewHref('c1-f1', OUTLINE)).toBe('/learn/c1-f1/m1/intro')
+  })
+
+  it('degrades to the course page when no lesson is readable', () => {
+    expect(reviewHref('c1-f1', [])).toBe('/courses/c1-f1')
+    expect(reviewHref('c1-f1', [{ id: 'm1', order_index: 1, lessons: [] }])).toBe('/courses/c1-f1')
+  })
+
+  it('is what the dashboard and the course page link to', () => {
+    const read = (f: string) => readFileSync(join(process.cwd(), f), 'utf8').replace(/\r\n/g, '\n')
+    const finished = read('app/(platform)/dashboard/page.tsx').split('{completedCourses.map(')[1]
+    expect(finished.split('Revoir')[0]).toMatch(/href=\{reviewUrl\}/)
+    expect(finished.split('Revoir')[0]).not.toMatch(/href=\{continueUrl\}/)
+    expect(read('app/(public)/courses/[slug]/page.tsx')).toMatch(/lessonsComplete && enrolledProgress\.nextStep !== 'done'\n\s+\? reviewHref\(/)
+  })
+
+  it('no sentence is glued to the link that follows it', () => {
+    for (const f of ['app/(platform)/dashboard/page.tsx', 'app/payment/success/page.tsx']) {
+      const src = readFileSync(join(process.cwd(), f), 'utf8').replace(/\r\n/g, '\n')
+      expect(src.match(/[a-zà-ÿ][,.;:]\n\s*<Link[^\n]*/gi) ?? [], f).toEqual([])
+    }
   })
 })
 

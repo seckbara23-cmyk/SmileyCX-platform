@@ -209,7 +209,7 @@ describe('AUTH-LAUNCH-B1 · 2. the production configuration gate', () => {
    * deleting NEXT_PUBLIC_SUPABASE_URL does NOT make the project unconfigured
    * on a developer machine: the loader puts the real URL straight back. Locally
    * the gate therefore probed the live Supabase project over the network and
-   * printed "public self-registration is disabled"; in CI, where ci.yml pins
+   * printed "Auth configuration verified"; in CI, where ci.yml pins
    * placeholder credentials and no .env.local exists, it printed the skip line
    * instead. The suite was asserting an ambient outcome, and the two
    * environments disagreed.
@@ -400,7 +400,7 @@ describe('AUTH-LAUNCH-B1 · 2. the production configuration gate', () => {
     expect(r.out, 'the Auth check neither ran nor announced a skip')
       .toMatch(/Skipping production Auth config check/)
     expect(r.out, 'a skipped probe claimed a verified setting')
-      .not.toMatch(/self-registration is disabled/)
+      .not.toMatch(/Auth configuration verified/)
     expect(r.code).toBe(0)
   })
 
@@ -411,7 +411,7 @@ describe('AUTH-LAUNCH-B1 · 2. the production configuration gate', () => {
     expect(r.out, 'the probe was skipped instead of run')
       .not.toMatch(/Skipping production Auth config check/)
     expect(r.out, 'the signup check stopped reporting')
-      .toMatch(/Auth configuration verified: public self-registration is disabled/)
+      .toMatch(/Auth configuration verified: direct sign-up at Supabase is closed/)
     expect(r.code).toBe(0)
   })
 
@@ -432,7 +432,7 @@ describe('AUTH-LAUNCH-B1 · 2. the production configuration gate', () => {
     const r = await gateAsync({ ...MAILER_OK, ...fixture })
     expect(r.out).toMatch(/SEC2_SIGNUP_UNVERIFIED/)
     expect(r.out, 'an unreadable setting was reported as secure')
-      .not.toMatch(/self-registration is disabled/)
+      .not.toMatch(/Auth configuration verified/)
     expect(r.code, 'a transient read failure blocked a deployment').toBe(0)
   })
 

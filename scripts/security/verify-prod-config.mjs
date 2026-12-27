@@ -644,7 +644,7 @@ if (result.status === 'unknown') {
   // Ratified SEC-2 policy: an unreadable setting warns, it does not block.
   process.exitCode = 0
 } else if (result.status === 'secure') {
-  console.log('✓ Auth configuration verified: public self-registration is disabled.')
+  console.log('✓ Auth configuration verified: direct sign-up at Supabase is closed. Visitors register through /signup.')
   process.exitCode = 0
 } else {
   console.error(

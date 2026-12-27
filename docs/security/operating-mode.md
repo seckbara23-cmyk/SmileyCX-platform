@@ -1,5 +1,15 @@
 # CX Academy — Operating Mode
 
+> **Registration has changed since this page was written.** Visitors create their
+> own account at `/signup`. Every account is made by the server action
+> `registerLearner` (`app/actions/auth.ts`): validation, rate limits per address
+> and per network, acceptance of the current terms, role fixed to learner, e-mail
+> confirmation, audit record. An account gives no course and no payment.
+> What stays closed, permanently, is Supabase's own endpoint
+> (`disable_signup = true`), and a production build fails if it is opened. Where
+> this page says that public registration is closed, read "direct sign-up at
+> Supabase".
+
 > **Current mode: INVITE-ONLY DEVELOPMENT MODE**
 > Effective 2026-07-25 (HOTFIX-3). This is the official operating mode until public launch.
 
@@ -100,7 +110,7 @@ Or from the repository:
 
 ```bash
 npm run verify:prod-config
-# ✓ Auth configuration verified: public self-registration is disabled.
+# ✓ Auth configuration verified: direct sign-up at Supabase is closed. Visitors register through /signup.
 ```
 
 ### 4.2 Deploy-time enforcement (active — no action needed)
