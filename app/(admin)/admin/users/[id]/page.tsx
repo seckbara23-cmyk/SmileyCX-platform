@@ -1,3 +1,4 @@
+import ConfirmedAction from '@/components/admin/ConfirmedAction'
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
@@ -8,6 +9,7 @@ import {
 } from 'lucide-react'
 import { notFound } from 'next/navigation'
 import { deleteUser } from './actions'
+import CustomerSupportPanels from './CustomerSupportPanels'
 import type { Metadata } from 'next'
 import { PUBLIC_SITE_URL } from '@/lib/brand'
 
@@ -76,8 +78,18 @@ const SITE_URL = PUBLIC_SITE_URL
 
 // ── Page ─────────────────────────────────────────────────────────────────────
 
-export default async function AdminUserDetailPage({ params: paramsPromise }: { params: Promise<{ id: string }> }) {
+/** Why a deletion was refused, by the code the action comes back with. */
+const DELETE_REFUSED: Record<string, string> = {
+  has_payment: 'Compte non supprimé : cette personne a un paiement confirmé, remboursé ou en cours. Le supprimer effacerait ses accès, ses certificats et la preuve des conditions acceptées, et le paiement ne porterait plus son nom.',
+  unreadable:  'Compte non supprimé : ses paiements n’ont pas pu être vérifiés. Réessayez.',
+}
+
+export default async function AdminUserDetailPage({ params: paramsPromise, searchParams }: {
+  params: Promise<{ id: string }>
+  searchParams?: Promise<{ refus?: string }>
+}) {
   const params = await paramsPromise
+  const refused = DELETE_REFUSED[(await searchParams)?.refus ?? '']
 
   await requirePlatformAdmin()
   const supabase = createAdminClient()
@@ -264,6 +276,8 @@ export default async function AdminUserDetailPage({ params: paramsPromise }: { p
       <Link href="/admin/users" className="inline-flex items-center gap-1.5 text-sm text-gray-400 hover:text-gray-700 transition-colors">
         <ArrowLeft className="w-4 h-4" /> Retour aux utilisateurs
       </Link>
+
+      {refused && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800">{refused}</p>}
 
       {/* ── Profile header ───────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6">
@@ -472,7 +486,7 @@ export default async function AdminUserDetailPage({ params: paramsPromise }: { p
           <h2 className="text-sm font-extrabold text-gray-700 uppercase tracking-wider">
             Certificats ({(certsRaw ?? []).length})
           </h2>
-          <div className="grid sm:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {(certsRaw ?? []).map(rawCert => {
               const cert = rawCert as Record<string, unknown>
               const certCourse = Array.isArray(cert.courses)
@@ -528,22 +542,24 @@ export default async function AdminUserDetailPage({ params: paramsPromise }: { p
         </section>
       )}
 
+      <CustomerSupportPanels userId={userId} />
+
       {/* ── Danger zone ──────────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-red-100 shadow-sm p-5 sm:p-6">
         <h2 className="font-bold text-gray-800 text-sm mb-1 flex items-center gap-2">
           <Trash2 className="w-4 h-4 text-red-500" /> Zone de danger
         </h2>
         <p className="text-xs text-gray-400 mb-4">
-          Supprimer cet utilisateur supprime son compte Supabase Auth, son profil et toutes ses données.
-          Cette action est irréversible.
+          Supprimer cet utilisateur efface son compte, sa progression, ses accès et ses certificats. Cette action est
+          irréversible. Elle est refusée pour une personne qui a payé.
         </p>
-        <form action={deleteUser}>
-          <input type="hidden" name="userId" value={userRaw.id} />
-          <button type="submit"
-            className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors">
-            Supprimer cet utilisateur
-          </button>
-        </form>
+        <ConfirmedAction
+          action={deleteUser} name="userId" value={userRaw.id}
+          question="Supprimer définitivement ce compte, sa progression, ses accès et ses certificats ? Cette action est irréversible."
+          className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
+        >
+          Supprimer cet utilisateur
+        </ConfirmedAction>
       </div>
 
     </div>

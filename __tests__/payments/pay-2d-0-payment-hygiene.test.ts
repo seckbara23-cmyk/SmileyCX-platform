@@ -355,7 +355,11 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     expect(payment, `payment-ish routes: ${payment.join(', ')}`)
       // CX-BICTORYS-02: the Bictorys notification, authenticated before any read and settled
       // only from the Bictorys API, is the one reviewed addition.
-      .toEqual(['app/api/payments/bictorys/webhook/route.ts', 'app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+      // The admin export is not a receiver either: it only reads, for an administrator.
+      .toEqual(['app/(admin)/admin/payments/export/route.ts', 'app/api/payments/bictorys/webhook/route.ts', 'app/api/payments/paytech/ipn/route.ts', 'app/api/payments/paytech/reconcile/route.ts'])
+    const report = read('app/(admin)/admin/payments/export/route.ts')
+    expect(report).toMatch(/export async function GET\(\) \{\s+const admin = await requirePlatformAdmin\(\)/)
+    expect(report).not.toMatch(/export async function (POST|PUT|PATCH|DELETE)|\.(insert|update|upsert|delete|rpc)\(/)
     const sweep = read('app/api/payments/paytech/reconcile/route.ts')
     expect(sweep).toMatch(/CRON_SECRET/)
     expect(sweep).toMatch(/timingSafeEqual/)

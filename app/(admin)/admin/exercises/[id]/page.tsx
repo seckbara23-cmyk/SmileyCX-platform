@@ -1,3 +1,4 @@
+import ConfirmedAction from '@/components/admin/ConfirmedAction'
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
@@ -119,13 +120,13 @@ export default async function AdminExerciseDetailPage({ params: paramsPromise }:
       <div className="bg-white rounded-2xl border border-red-100 shadow-sm p-5">
         <h2 className="text-sm font-bold text-red-700 mb-1">Zone de danger</h2>
         <p className="text-xs text-gray-400 mb-4">La suppression est irréversible et efface toutes les données associées.</p>
-        <form action={deleteExercise}>
-          <input type="hidden" name="exerciseId" value={params.id} />
-          <button type="submit"
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors">
-            <Trash2 className="w-4 h-4" /> Supprimer l&apos;exercice
-          </button>
-        </form>
+        <ConfirmedAction
+          action={deleteExercise} name="exerciseId" value={params.id}
+          question="Supprimer cet exercice et toutes les données associées ? Cette action est irréversible."
+          className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-red-50 border border-red-200 text-red-700 text-sm font-semibold hover:bg-red-100 transition-colors"
+        >
+          <Trash2 className="w-4 h-4" /> Supprimer l&apos;exercice
+        </ConfirmedAction>
       </div>
     </div>
   )

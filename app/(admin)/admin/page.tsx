@@ -1,11 +1,24 @@
 import { createAdminClient } from '@/lib/supabase/admin'
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { countOpenPaymentExceptions } from '@/lib/payments/payment-exceptions'
+import { paidThrough, readAll, sumRevenue, type RevenueRow } from '@/lib/admin/payments-report'
 import Link from 'next/link'
 import { Users, BookOpen, CreditCard, Award, TrendingUp, ArrowRight } from 'lucide-react'
 import type { Metadata } from 'next'
 
 export const metadata: Metadata = { title: 'Admin — Tableau de bord' }
+
+interface RecentPayment {
+  id: string
+  amount: number
+  currency: string
+  method: string
+  provider: string | null
+  created_at: string
+  profiles: { full_name: string | null; email: string } | null
+  courses: { title: string } | null
+  course_packs: { title: string } | null
+}
 
 export default async function AdminDashboardPage() {
   // XPA-6A: this page was the ONE admin entry point relying solely on the
@@ -33,14 +46,16 @@ export default async function AdminDashboardPage() {
     supabase.from('courses').select('*', { count: 'exact', head: true }).eq('is_published', true),
     supabase.from('enrollments').select('*', { count: 'exact', head: true }).eq('status', 'active'),
     supabase.from('payments').select('*', { count: 'exact', head: true }).eq('status', 'completed'),
-    supabase.from('payments').select('*, profiles(full_name, email), courses(title)')
+    supabase.from('payments').select('id, amount, currency, method, provider, created_at, profiles(full_name, email), courses(title), course_packs(title)')
       .eq('status', 'completed').order('created_at', { ascending: false }).limit(5),
     supabase.from('profiles').select('id, full_name, email, platform_role, created_at').order('created_at', { ascending: false }).limit(5),
   ])
 
-  // Revenue (simplified — sum of completed payments)
-  const { data: revData } = await supabase.from('payments').select('amount').eq('status', 'completed')
-  const totalRevenue = revData?.reduce((sum: number, p: { amount: number }) => sum + p.amount, 0) ?? 0
+  // Revenue, counted as the payments page counts it: every row, tests left out.
+  const revenue = await readAll<RevenueRow>((from, to) => supabase
+    .from('payments').select('amount, provider_mode').eq('status', 'completed')
+    .order('id', { ascending: true }).range(from, to))
+  const totalRevenue = sumRevenue(revenue.rows).total
 
   // XP-PAYTECH-05. Payment reports waiting for a person.
   const openExceptions = await countOpenPaymentExceptions()
@@ -49,7 +64,7 @@ export default async function AdminDashboardPage() {
     { icon: Users,      label: 'Utilisateurs',     value: userCount ?? 0,                     color: 'text-primary bg-primary/10',    href: '/admin/users' },
     { icon: BookOpen,   label: 'Formations actives',value: courseCount ?? 0,                   color: 'text-secondary bg-secondary/10', href: '/admin/courses' },
     { icon: TrendingUp, label: 'Inscriptions',      value: enrollCount ?? 0,                   color: 'text-success bg-success/10',    href: '/admin/users' },
-    { icon: CreditCard, label: 'Revenus (FCFA)',    value: totalRevenue.toLocaleString('fr-FR'), color: 'text-warning bg-warning/10',  href: '/admin/payments' },
+    { icon: CreditCard, label: 'Revenus (FCFA)',    value: revenue.complete ? totalRevenue.toLocaleString('fr-FR') : 'Indisponible', color: 'text-warning bg-warning/10',  href: '/admin/payments' },
   ]
 
   return (
@@ -83,7 +98,7 @@ export default async function AdminDashboardPage() {
         ))}
       </div>
 
-      <div className="grid lg:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* Recent payments */}
         <div className="cx-card p-5">
           <div className="flex items-center justify-between mb-4">
@@ -96,15 +111,7 @@ export default async function AdminDashboardPage() {
             <p className="text-sm text-cx-gray py-4 text-center">Aucun paiement pour l&apos;instant</p>
           ) : (
             <div className="flex flex-col gap-3">
-              {(recentPayments ?? []).map((p: {
-                id: string
-                amount: number
-                currency: string
-                method: string
-                created_at: string
-                profiles: { full_name: string | null; email: string } | null
-                courses: { title: string } | null
-              }) => (
+              {((recentPayments ?? []) as unknown as RecentPayment[]).map(p => (
                 <div key={p.id} className="flex items-center gap-3 py-2 border-b border-black/[0.05] last:border-0">
                   <div className="w-8 h-8 rounded-full bg-success/10 flex items-center justify-center text-success text-sm">
                     ✓
@@ -113,13 +120,13 @@ export default async function AdminDashboardPage() {
                     <p className="text-sm font-medium text-dark truncate">
                       {p.profiles?.full_name || p.profiles?.email}
                     </p>
-                    <p className="text-xs text-cx-gray truncate">{p.courses?.title}</p>
+                    <p className="text-xs text-cx-gray truncate">{p.courses?.title ?? p.course_packs?.title ?? '—'}</p>
                   </div>
                   <div className="text-right shrink-0">
                     <p className="text-sm font-semibold text-dark">
                       {p.amount.toLocaleString('fr-FR')} FCFA
                     </p>
-                    <p className="text-xs text-cx-gray capitalize">{p.method.replace('_', ' ')}</p>
+                    <p className="text-xs text-cx-gray">{paidThrough(p)}</p>
                   </div>
                 </div>
               ))}

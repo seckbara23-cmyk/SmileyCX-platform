@@ -48,7 +48,10 @@ export function EntitlementControls({
           <button
             type="button"
             disabled={pending}
-            onClick={() => run(() => suspendEntitlement(entitlementId))}
+            onClick={() => {
+              if (window.confirm('Suspendre cet accès ? L’apprenant ne pourra plus ouvrir la formation tant que vous ne l’aurez pas réactivé.'))
+                run(() => suspendEntitlement(entitlementId))
+            }}
             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md bg-amber-50 text-amber-700 hover:bg-amber-100 disabled:opacity-50"
           >
             <Pause className="w-3 h-3" /> Suspendre
@@ -72,10 +75,11 @@ export function EntitlementControls({
           onClick={() => {
             const reason = window.prompt(
               'Motif de la révocation (conservé dans le journal d’audit).\n\n' +
-              'La progression, les résultats et les certificats de l’apprenant sont conservés.',
+              'La progression, les résultats et les certificats de l’apprenant sont conservés. Une révocation ne s’annule pas : il faudra créer un nouvel accès.',
             )
             if (reason === null) return
-            run(() => revokeEntitlement(entitlementId, reason))
+            if (reason.trim().length < 5) { setError('Indiquez un motif (5 caractères minimum). Rien n’a été modifié.'); return }
+            run(() => revokeEntitlement(entitlementId, reason.trim()))
           }}
           className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md bg-red-50 text-red-700 hover:bg-red-100 disabled:opacity-50"
         >

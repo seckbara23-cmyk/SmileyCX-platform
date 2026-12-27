@@ -218,6 +218,15 @@ describe('PAY-1B(a) · every payment reader, and which client it uses', () => {
       expect(r.client, `${r.file} reads payments through an unclassified client`).toBe('service')
       expect([
         'app/(admin)/admin/page.tsx', 'app/(admin)/admin/payments/page.tsx',
+        // The payment list as a file, for the accounts. Service-role, behind
+        // requirePlatformAdmin(); no token, no stored checkout address.
+        'app/(admin)/admin/payments/export/route.ts',
+        // Orders per learner in the users list: user_id and status only.
+        'app/(admin)/admin/users/page.tsx',
+        // Refuses to delete a customer who paid: reads one id.
+        'app/(admin)/admin/users/[id]/actions.ts',
+        // One learner's orders and the acceptance recorded on each, for support.
+        'lib/admin/customer-record.ts',
         'app/actions/paytech-checkout.ts',
         'app/api/payments/paytech/ipn/route.ts',
         'app/api/payments/paytech/reconcile/route.ts',
@@ -251,12 +260,14 @@ describe('PAY-1B(a) · every payment reader, and which client it uses', () => {
     }
   })
 
-  it('REPORTED, NOT CHANGED: the admin dashboard still reads payments with a wildcard', () => {
-    // app/(admin)/admin/page.tsx pulls every column into the admin page's
-    // server memory. Service-role, admin-only, and out of this slice's scope;
-    // pinned so the finding cannot be silently lost.
+  it('the admin dashboard names the columns it reads; its one wildcard is a count, which returns no row', () => {
     const admin = readers.filter(r => r.file === 'app/(admin)/admin/page.tsx')
     expect(admin.map(r => r.select).sort())
-      .toEqual(['*', '*, profiles(full_name, email), courses(title)', 'amount'].sort())
+      .toEqual([
+        '*',
+        'amount, provider_mode',
+        'id, amount, currency, method, provider, created_at, profiles(full_name, email), courses(title), course_packs(title)',
+      ].sort())
+    expect(read('app/(admin)/admin/page.tsx')).toMatch(/from\('payments'\)\.select\('\*', \{ count: 'exact', head: true \}\)/)
   })
 })

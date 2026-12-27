@@ -53,7 +53,7 @@ export default async function AdminCertDetailPage({ params }: Props) {
 
   const { data: rawCert } = await supabase
     .from('certificates')
-    .select('id, certificate_number, issued_at, status, pdf_url, revoked_at, revoked_reason, user_id, course_id, profiles(full_name, email), courses(title, slug)')
+    .select('id, certificate_number, issued_at, status, revoked_at, revoked_reason, user_id, course_id, profiles(full_name, email), courses(title, slug)')
     .eq('id', certificateId)
     .single()
 
@@ -64,7 +64,6 @@ export default async function AdminCertDetailPage({ params }: Props) {
     certificate_number: string
     issued_at: string
     status: string
-    pdf_url: string | null
     revoked_at: string | null
     revoked_reason: string | null
     user_id: string
@@ -110,7 +109,7 @@ export default async function AdminCertDetailPage({ params }: Props) {
         </div>
       </div>
 
-      <div className="grid lg:grid-cols-[1fr_320px] gap-6">
+      <div className="grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_320px] gap-6">
 
         {/* Left: certificate info */}
         <div className="space-y-5">
@@ -177,19 +176,6 @@ export default async function AdminCertDetailPage({ params }: Props) {
                   {verifyUrl}
                 </a>
               </div>
-              {cert.pdf_url && (
-                <div>
-                  <p className="text-[11px] text-gray-400 font-semibold uppercase tracking-wider mb-1">PDF stocké</p>
-                  <a
-                    href={cert.pdf_url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="text-xs font-mono text-success hover:underline break-all"
-                  >
-                    {cert.pdf_url}
-                  </a>
-                </div>
-              )}
             </div>
           </div>
         </div>
@@ -198,11 +184,8 @@ export default async function AdminCertDetailPage({ params }: Props) {
         <div className="space-y-5">
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sticky top-6">
             <AdminCertActions
-              certId={cert.id}
-              certNumber={cert.certificate_number}
               certPageUrl={certPageUrl}
               verifyUrl={verifyUrl}
-              pdfUrl={cert.pdf_url}
             />
           </div>
         </div>

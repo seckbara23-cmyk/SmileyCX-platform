@@ -11,7 +11,6 @@ interface Props {
   currentQ?: string
   currentCourse?: string
   currentStatus?: string
-  currentPdf?: string
 }
 
 export default function CertSearchBar({
@@ -19,7 +18,6 @@ export default function CertSearchBar({
   currentQ = '',
   currentCourse = '',
   currentStatus = '',
-  currentPdf = '',
 }: Props) {
   const router = useRouter()
   const pathname = usePathname()
@@ -45,7 +43,7 @@ export default function CertSearchBar({
     })
   }, [router, pathname])
 
-  const hasFilters = currentQ || currentCourse || currentStatus || currentPdf
+  const hasFilters = currentQ || currentCourse || currentStatus
 
   return (
     <div className="flex flex-wrap gap-3 items-end">
@@ -63,9 +61,10 @@ export default function CertSearchBar({
 
       {/* Course filter */}
       <select
+        aria-label="Formation"
         value={currentCourse}
         onChange={e => update('course', e.target.value)}
-        className="px-3 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+        className="max-w-full px-3 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
       >
         <option value="">Toutes les formations</option>
         {courses.map(c => (
@@ -75,9 +74,10 @@ export default function CertSearchBar({
 
       {/* Status filter */}
       <select
+        aria-label="Statut"
         value={currentStatus}
         onChange={e => update('status', e.target.value)}
-        className="px-3 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
+        className="max-w-full px-3 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
       >
         <option value="">Tous les statuts</option>
         <option value="valid">Valide</option>
@@ -86,16 +86,6 @@ export default function CertSearchBar({
         <option value="duplicate">Doublon</option>
       </select>
 
-      {/* PDF filter */}
-      <select
-        value={currentPdf}
-        onChange={e => update('pdf', e.target.value)}
-        className="px-3 py-2 rounded-xl border border-gray-200 text-sm bg-white focus:border-primary focus:ring-2 focus:ring-primary/20 outline-none"
-      >
-        <option value="">PDF — tous</option>
-        <option value="generated">PDF généré</option>
-        <option value="missing">PDF manquant</option>
-      </select>
 
       {/* Clear */}
       {hasFilters && (

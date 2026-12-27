@@ -39,7 +39,7 @@ vi.mock('@/lib/supabase/admin', () => ({
     from: (table: string) => {
       let completedOnly = false
       const chain: Record<string, unknown> = {
-        select: () => chain, order: () => chain, limit: () => chain, in: () => chain, is: () => chain, not: () => chain, gt: () => chain,
+        select: () => chain, order: () => chain, limit: () => chain, range: () => chain, in: () => chain, is: () => chain, not: () => chain, gt: () => chain,
         eq: (c: string, v: string) => { if (c === 'status' && v === 'completed') completedOnly = true; return chain },
         then: (res: (_v: unknown) => unknown) => Promise.resolve(
           table === 'payment_exceptions' && H.exceptionTable === 'error'
@@ -356,7 +356,8 @@ describe('READY-A1 FIXED — the admin payment view tells the truth', () => {
     ]
     const { renderToStaticMarkup } = await import('react-dom/server')
     const { default: AdminPaymentsPage } = await import('@/app/(admin)/admin/payments/page')
-    const html = renderToStaticMarkup(await AdminPaymentsPage({}))
+    // The rows, without the status filter above them, which names every status too.
+    const html = renderToStaticMarkup(await AdminPaymentsPage({})).replace(/<select[\s\S]*?<\/select>/, '')
     expect(html.match(/>Annulé</g)?.length).toBe(1)
     expect(html.match(/>Expiré</g)?.length).toBe(1)
     expect(html.match(/>Remboursé</g)?.length).toBe(1)

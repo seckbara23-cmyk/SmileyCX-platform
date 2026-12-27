@@ -1,3 +1,4 @@
+import ConfirmedAction from '@/components/admin/ConfirmedAction'
 import { requirePlatformAdmin } from '@/lib/auth/session'
 import { createAdminClient } from '@/lib/supabase/admin'
 import Link from 'next/link'
@@ -146,15 +147,13 @@ export default async function AdminEditModulePage({
         <p className="text-xs text-gray-400 mb-4">
           Supprimer ce module supprime aussi toutes ses leçons. Action irréversible.
         </p>
-        <form action={deleteModule}>
-          <input type="hidden" name="moduleId" value={mod.id} />
-          <button
-            type="submit"
-            className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
-          >
-            Supprimer ce module
-          </button>
-        </form>
+        <ConfirmedAction
+          action={deleteModule} name="moduleId" value={mod.id}
+          question="Supprimer ce module, toutes ses leçons et la progression des apprenants sur ces leçons ? Cette action est irréversible."
+          className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
+        >
+          Supprimer ce module
+        </ConfirmedAction>
       </div>
     </div>
   )
