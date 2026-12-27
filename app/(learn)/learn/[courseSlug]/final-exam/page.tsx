@@ -10,6 +10,7 @@ import type { QuizSubmitResult } from '@/app/actions/quiz'
 import DragMatchQuestion, { type DragMatchOptions } from '@/components/quiz/DragMatchQuestion'
 import { orderQuestions, newAttemptSeed } from '@/lib/quiz/presentation'
 import { certificateExamThreshold, attemptMeetsThreshold } from '@/lib/certificates/eligibility'
+import { FINAL_EXAM_MAX_ATTEMPTS } from '@/lib/learn/exam-attempts'
 import CertificateNextStep from '@/components/certificates/CertificateNextStep'
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
@@ -282,7 +283,7 @@ export default function FinalExamPage() {
                     <li>• Répondez à toutes les questions</li>
                     <li>• Cliquez sur «&nbsp;Vérifier mes réponses&nbsp;» pour voir votre score</li>
                     <li>• Vous devez obtenir au moins {requiredScore}&nbsp;% pour valider la formation</li>
-                    <li>• Vous pouvez recommencer l&apos;examen autant de fois que n&eacute;cessaire</li>
+                    <li>• Vous disposez de {FINAL_EXAM_MAX_ATTEMPTS} tentatives pour cet examen&nbsp;: prenez le temps de revoir les leçons avant chacune</li>
                   </ul>
                 </div>
               )}

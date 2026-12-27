@@ -50,7 +50,9 @@ function Block({ block, k }: { block: LegalBlock; k: string }) {
     return <ol className="list-decimal pl-6 space-y-1">{block.ol.map((t, i) => <li key={i}>{inline(t, `${k}-${i}`)}</li>)}</ol>
   }
   return (
-    <div className="overflow-x-auto">
+    // Wider than a phone: whoever has no pointer scrolls it with the arrow keys, so it takes the focus.
+    // eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex
+    <div className="overflow-x-auto" tabIndex={0} role="region" aria-label="Tableau, à faire défiler sur petit écran">
       <table className="w-full text-left border-collapse text-sm">
         <thead>
           <tr>{block.table.head.map((h, i) => <th key={i} className="border-b border-cx-gray/30 py-2 pr-4 font-semibold text-dark">{h}</th>)}</tr>

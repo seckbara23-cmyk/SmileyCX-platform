@@ -36,6 +36,11 @@ const config: Config = {
           // way. #D96A18 is still a darkening and holds 5.09:1 with #111827.
           dark:    '#D96A18',
         },
+        // Small text on white, on --xp-surface, or on a 10 % tint of itself. The
+        // charter's orange and green are for grounds, icons and large type: as
+        // small text they reach 3:1, under the 4.5:1 that reading needs.
+        'secondary-ink': '#AD4A06',
+        'success-ink':   '#137537',
         dark:       '#1B2A4A',              // --xp-text
         light:      '#F5F6F8',              // --xp-surface
         'cx-gray':  '#64748B',              // --xp-text-muted

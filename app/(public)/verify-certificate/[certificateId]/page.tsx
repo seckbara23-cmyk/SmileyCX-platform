@@ -47,7 +47,7 @@ export default async function VerifyCertificatePage({ params }: Props) {
         <div className="text-center mb-8">
           <Link href="/" className="inline-block">
             <p className="text-2xl font-extrabold text-primary">
-              XP<span className="text-secondary"> Client</span>{' '}
+              XP<span className="text-secondary-ink"> Client</span>{' '}
               <span className="text-base font-semibold text-cx-gray">Academy</span>
             </p>
           </Link>
@@ -57,7 +57,7 @@ export default async function VerifyCertificatePage({ params }: Props) {
         {result.outcome === 'valid' ? (
           <div className="cx-card p-8 text-center">
             {/* Valid badge */}
-            <div className="inline-flex items-center gap-2 bg-success/10 text-success text-sm font-bold px-4 py-2 rounded-full mb-6">
+            <div className="inline-flex items-center gap-2 bg-success/10 text-success-ink text-sm font-bold px-4 py-2 rounded-full mb-6">
               <CheckCircle className="w-4 h-4" />
               Certificat valide
             </div>

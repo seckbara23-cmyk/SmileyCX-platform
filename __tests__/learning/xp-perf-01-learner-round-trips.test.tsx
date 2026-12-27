@@ -29,6 +29,8 @@ const state = vi.hoisted(() => ({
   pilot: true,
   user: null as Row | null,
   tables: {} as Record<string, Row[]>,
+  /** Tables whose read fails. */
+  errors: {} as Record<string, { code: string }>,
   calls: [] as { name: string; at: number }[],
 }))
 
@@ -54,7 +56,9 @@ function query(table: string, kind: string) {
     maybeSingle: () => { single = true; return b },
     then: (ok: (v: unknown) => unknown, ko?: (e: unknown) => unknown) => {
       const rows = (state.tables[table] ?? []).filter(r => filters.every(f => f(r)))
-      return delayed(`${kind}:${table}`, { data: single ? rows[0] ?? null : rows, error: null }).then(ok, ko)
+      const error = state.errors[table] ?? null
+      const data  = error ? null : single ? rows[0] ?? null : rows
+      return delayed(`${kind}:${table}`, { data, error }).then(ok, ko)
     },
   })
   return b
@@ -93,7 +97,13 @@ async function timed<T>(run: () => Promise<T>): Promise<{ value: T; waits: numbe
 const LEARNER = { id: 'u1', email: 'learner@example.test', email_confirmed_at: '2026-01-01T00:00:00Z' }
 
 function course(id: string, slug: string, modules: { id: string; lessons: string[] }[]) {
-  return { id, slug, title: `Formation ${slug.toUpperCase()}`, modules: modules.map(m => ({ id: m.id, lessons: m.lessons.map(l => ({ id: l })) })) }
+  return {
+    id, slug, title: `Formation ${slug.toUpperCase()}`,
+    modules: modules.map((m, mi) => ({
+      id: m.id, order_index: mi + 1,
+      lessons: m.lessons.map((l, li) => ({ id: l, title: `Leçon ${l}`, order_index: li + 1 })),
+    })),
+  }
 }
 
 const A = course('cA', 'a', [{ id: 'm1', lessons: ['l1', 'l2'] }, { id: 'm2', lessons: ['l3'] }])
@@ -102,6 +112,7 @@ const C = course('cC', 'c', [{ id: 'm4', lessons: ['l5'] }])
 
 function seedDashboard(extraCompleted: string[] = []) {
   state.user = LEARNER
+  state.errors = {}
   state.tables = {
     profiles: [{ id: 'u1', first_name: 'Awa', email: LEARNER.email, account_status: 'active', platform_role: 'user' }],
     my_course_access: [
@@ -144,74 +155,89 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('XP-PERF-01 · dashboard: one wait after the identity check', () => {
-  it('pilot mode (production today): two sequential round trips and nine calls, whatever the number of courses', async () => {
+  // CX-RAPID-09 updated this block deliberately, for two streams at once. The
+  // batch carries the learner's attempts WITH their scores and every course's
+  // final exam (service role) for the certificate rule (CER-06), plus the
+  // learner's module quizzes for the progress and resume rules (S2-10 / S2-17). All in the same round trip: both modes wait twice.
+  it.each([true, false])('pilot=%s: two sequential round trips and ten calls, whatever the number of courses', async (pilot) => {
+    state.pilot = pilot
     seedDashboard()
     const r = await html()
     expect(r.waits).toBe(2)
     expect(r.calls[0]).toBe('session:auth.getUser')
-    // CX-RAPID-09 (CER-06): the pilot used to read no quiz data at all, which
-    // is how it offered « Obtenir » on lessons alone. The attempts and every
-    // final exam now travel in the SAME round trip — two more calls, no wait.
-    expect(r.calls).toHaveLength(9)
+    expect(r.calls).toHaveLength(10)
     expect(r.calls).toContain('admin:entitlements')
-    expect(r.calls.filter(c => c === 'session:lesson_progress')).toHaveLength(1)
-    expect(r.calls.filter(c => c === 'session:quiz_attempts')).toHaveLength(1)
+    for (const t of ['lesson_progress', 'quizzes', 'quiz_attempts']) {
+      expect(r.calls.filter(c => c === `session:${t}`), t).toHaveLength(1)
+    }
     expect(r.calls.filter(c => c === 'admin:quizzes')).toHaveLength(1)
-    expect(r.calls.some(c => c === 'session:quizzes')).toBe(false)
   })
 
-  it('pilot mode (CER-06): every lesson done but no exam pass is not « Terminée », and offers the exam, not « Obtenir »', async () => {
+  it('pilot mode (CER-06): lessons and module quiz done but no exam pass is not « Terminée », and offers the exam, not « Obtenir »', async () => {
     seedDashboard(['l3'])
+    // The module quiz is a step of the journey (S2-13); passed here so the
+    // exam is what stands between the learner and the certificate.
+    state.tables.quiz_attempts.push({ user_id: 'u1', quiz_id: 'q-m2', passed: true, score: 100, max_score: 100 })
     const { html: page } = await html()
     // A: three lessons done, final-a never attempted.
     expect(page).toContain('href="/learn/a/final-exam"')
     expect(page).toContain('Examen final non passé (80 % requis)')
     // Only B, whose exam was passed at 100 %, offers « Obtenir ». A's card does not.
     const cardA = page.slice(page.indexOf('Formation A'), page.indexOf('Formation B'))
-    expect(cardA).toContain('Passer l&#x27;examen final')
+    expect(cardA).toContain('Passer l’examen final')
     expect(cardA).not.toContain('Obtenir')
     expect(page.match(/Obtenir/g)).toHaveLength(1)
   })
 
-  it('pilot mode: the learner sees the same numbers as before', async () => {
+  it('CER-06 × S2-10: a stored `passed` on the exam below 80 % is not a pass anywhere on the card', async () => {
+    seedDashboard()
+    state.tables.quiz_attempts = [{ user_id: 'u1', quiz_id: 'final-b', passed: true, score: 70, max_score: 100 }]
+    const { html: page } = await html()
+    expect(page).not.toContain('Examen final : réussi')
+    expect(page).not.toContain('Formations terminées')
+    expect(page).not.toContain('Obtenir')
+  })
+
+  it.each([true, false])('pilot=%s: the learner sees the same numbers in both modes', async (pilot) => {
+    state.pilot = pilot
     seedDashboard()
     const { html: page } = await html()
-    // A: l1 and l2 of three lessons. The stray l9 counts nowhere.
-    expect(page).toContain('2 / 3 étapes')
+    // A: l1 and l2 of three lessons. The stray l9 counts nowhere. The module
+    // quiz and the exam are listed beside the figure, not inside it.
+    expect(page).toContain('2 / 3 leçons terminées')
     expect(page).toContain('67%')
+    expect(page).toContain('Quiz de module : 0 / 1 réussi')
+    expect(page).toContain('Examen final : à passer')
     expect(page).toContain('href="/learn/a/m2/l3"')
-    // B: its only lesson is done, so it is a finished course.
+    // B: its only lesson is done and its exam passed: a finished course.
     expect(page).toContain('Formations terminées')
-    expect(page).toContain('1 / 1 étapes complétées')
+    expect(page).toContain('1 / 1 leçon terminée')
+    expect(page).toContain('Examen final : réussi')
     // C: the ended access is named, not silently dropped.
     expect(page).toContain('Accès terminés')
     expect(page).toContain('Formation C')
-    // Access end dates still come from the server-side entitlement read.
     expect(page).toContain('Accès jusqu’au')
     expect(page).toContain('Accès sans limite de durée')
   })
 
-  it('outside the pilot: three sequential round trips, quizzes for every course in one of them', async () => {
-    state.pilot = false
-    seedDashboard()
-    const r = await html()
-    expect(r.waits).toBe(3)
-    expect(r.calls.filter(c => c === 'session:quizzes')).toHaveLength(2)
-    expect(r.calls.filter(c => c === 'session:quiz_attempts')).toHaveLength(1)
-    // A: 3 lessons + 1 module quiz + 1 final exam, 2 lessons done.
-    expect(r.html).toContain('2 / 5 étapes')
-    expect(r.html).toContain('40%')
-    // B: 1 lesson + its passed final exam: finished.
-    expect(r.html).toContain('2 / 2 étapes complétées')
-  })
-
-  it('outside the pilot: a finished course with a pending module quiz sends the learner to that quiz', async () => {
-    state.pilot = false
+  it('every lesson done but the module quiz pending: the learner is sent to that quiz', async () => {
     seedDashboard(['l3'])
     const { html: page } = await html()
-    expect(page).toContain('3 / 5 étapes')
+    expect(page).toContain('3 / 3 leçons terminées')
+    expect(page).toContain('100%')
     expect(page).toContain('href="/learn/a/m2/quiz"')
     expect(page).toContain('Passer le quiz')
+  })
+
+  it('S2-17: « Commencer » follows the module and lesson order, not the order rows arrive in', async () => {
+    seedDashboard()
+    state.tables.lesson_progress = []
+    // The outline arrives module 2 first, lessons reversed: database order.
+    const A = state.tables.enrollments[0].courses as { modules: { order_index: number; lessons: unknown[] }[] }
+    A.modules = [...A.modules].reverse().map(m => ({ ...m, lessons: [...m.lessons].reverse() }))
+    const { html: page } = await html()
+    expect(page).toContain('href="/learn/a/m1/l1"')
+    expect(page).toContain('Commencer')
   })
 
   it('an anonymous caller is sent to sign in after a single round trip', async () => {
@@ -224,6 +250,7 @@ describe('XP-PERF-01 · dashboard: one wait after the identity check', () => {
 
 describe('XP-PERF-01 · access seam: same answers, fewer waits', () => {
   const seed = (opts: { user?: Row | null; profile?: Row | null; access?: Row | null }) => {
+    state.errors = {}
     state.user = opts.user === undefined ? LEARNER : opts.user
     state.tables = {
       courses: [{ id: 'cA', slug: 'a' }],

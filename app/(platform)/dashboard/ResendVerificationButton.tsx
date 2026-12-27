@@ -14,7 +14,7 @@ export default function ResendVerificationButton({ email }: { email: string }) {
 
   if (state === 'sent') {
     return (
-      <p className="text-xs text-success font-semibold">
+      <p className="text-xs text-success-ink font-semibold">
         Email de confirmation renvoyé. Pensez à vérifier vos spams.
       </p>
     )

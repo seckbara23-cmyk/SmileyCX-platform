@@ -55,7 +55,7 @@ export default function VerifyByNumberForm() {
       <div aria-live="polite" className="mt-5">
         {result?.outcome === 'valid' && (
           <div className="cx-card p-5 text-left">
-            <p className="inline-flex items-center gap-2 bg-success/10 text-success text-sm font-bold px-3 py-1.5 rounded-full mb-4">
+            <p className="inline-flex items-center gap-2 bg-success/10 text-success-ink text-sm font-bold px-3 py-1.5 rounded-full mb-4">
               <CheckCircle className="w-4 h-4" /> Certificat valide
             </p>
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
@@ -63,7 +63,7 @@ export default function VerifyByNumberForm() {
               <dt className="text-cx-gray">Formation</dt><dd className="font-semibold text-dark">{result.facts.courseTitle ?? '—'}</dd>
               <dt className="text-cx-gray">Délivré le</dt><dd className="text-dark">{result.facts.issuedAt ? formatDateFR(result.facts.issuedAt) : '—'}</dd>
               <dt className="text-cx-gray">Numéro</dt><dd className="font-mono text-dark">{result.facts.certificateNumber}</dd>
-              <dt className="text-cx-gray">Statut</dt><dd className="text-success font-semibold">Valide</dd>
+              <dt className="text-cx-gray">Statut</dt><dd className="text-success-ink font-semibold">Valide</dd>
             </dl>
             <p className="text-xs text-cx-gray mt-4">Certificat émis par XP Client Academy.</p>
           </div>

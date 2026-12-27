@@ -82,7 +82,7 @@ export default function CertificateView({
           <a
             href={downloadHref}
             download
-            className="inline-flex items-center gap-2 px-4 py-2 bg-success text-white text-sm font-semibold rounded-xl hover:bg-success/90 transition-colors shadow-sm"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-success-ink text-white text-sm font-semibold rounded-xl hover:opacity-90 transition-colors shadow-sm"
           >
             <Download className="w-4 h-4" /> Télécharger le PDF
           </a>

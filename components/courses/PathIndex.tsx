@@ -34,7 +34,7 @@ export default async function PathIndex({ kind, title, lead, model, emptyMessage
     <div>
       <section className="bg-light border-b border-black/[0.06] py-12 md:py-16">
         <div className="cx-container max-w-4xl">
-          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-secondary bg-secondary/10 px-3 py-1 rounded-full uppercase tracking-wide mb-4">
+          <span className="inline-flex items-center gap-1.5 text-xs font-bold text-secondary-ink bg-secondary/10 px-3 py-1 rounded-full uppercase tracking-wide mb-4">
             <Compass className="w-3.5 h-3.5" aria-hidden /> {model}
           </span>
           <h1 className="text-2xl md:text-4xl font-extrabold text-dark leading-tight mb-3">

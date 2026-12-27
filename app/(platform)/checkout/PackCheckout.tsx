@@ -98,6 +98,10 @@ export default async function PackCheckout({ packParam }: { packParam: string })
               resume={resume ? { resumable: resume.resumable } : null}
               methods={confirmedPaymentMethods().map(m => BICTORYS_METHOD_LABELS[m])}
             />
+            <p className="mt-4 text-sm text-cx-gray">
+              Une question ou un problème avec le paiement&nbsp;?{' '}
+              <Link href="/contact" className="underline text-primary">Contactez-nous</Link>.
+            </p>
           </div>
 
           <div className="cx-card p-4 sm:p-6 md:sticky md:top-24">
@@ -117,7 +121,7 @@ export default async function PackCheckout({ packParam }: { packParam: string })
                 <span className="line-through">{formatPrice(total, pack.currency)}</span>
               </div>
               {saving > 0 && (
-                <div className="flex justify-between text-success font-semibold">
+                <div className="flex justify-between text-success-ink font-semibold">
                   <span>Économie</span>
                   <span>{formatPrice(saving, pack.currency)}</span>
                 </div>

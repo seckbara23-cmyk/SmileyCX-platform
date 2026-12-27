@@ -9,9 +9,10 @@ import type { Metadata } from 'next'
 import { CONTACT_EMAIL, CONTACT_PHONE, CONTACT_PHONE_HREF } from '@/lib/brand'
 
 export const metadata: Metadata = {
-  title: 'Fondatrice — Marieme Ba | XP Client Academy',
+  title: 'Marieme Ba, fondatrice',
   description:
     "Découvrez le parcours de Marieme Ba, professionnelle de l'expérience client et fondatrice de XP Client Academy — une plateforme créée pour rendre la formation CX accessible et pratique en Afrique de l'Ouest.",
+  alternates: { canonical: '/about/founder' },
 }
 
 // ── Journey cards ─────────────────────────────────────────────────────────────
@@ -51,7 +52,7 @@ const CERTS = [
     org:   'Product School',
     date:  'Août 2024',
     desc:  null,
-    color: 'text-secondary bg-secondary/10',
+    color: 'text-secondary-ink bg-secondary/10',
   },
   {
     icon:  Globe,
@@ -59,7 +60,7 @@ const CERTS = [
     org:   null,
     date:  null,
     desc:  "Séminaires, conférences et formations dédiés à l'expérience client, notamment à Paris et au Sénégal.",
-    color: 'text-success bg-success/10',
+    color: 'text-success-ink bg-success/10',
   },
 ]
 

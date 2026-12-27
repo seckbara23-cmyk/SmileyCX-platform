@@ -134,10 +134,10 @@ export default function CheckoutButton({
         type="button"
         onClick={pay}
         disabled={loading || blocked}
-        className={`w-full flex items-center justify-center gap-2 py-4 rounded-cx font-bold text-white text-base transition-all ${
+        className={`w-full flex items-center justify-center gap-2 py-4 rounded-cx font-bold text-base transition-all ${
           loading || blocked
-            ? 'bg-cx-gray/40 cursor-not-allowed'
-            : 'bg-secondary hover:bg-secondary-dark hover:-translate-y-0.5 shadow-btn'
+            ? 'bg-cx-gray/40 text-dark cursor-not-allowed'
+            : 'bg-secondary text-footer hover:bg-secondary-dark hover:-translate-y-0.5 shadow-btn'
         }`}
       >
         {loading ? (

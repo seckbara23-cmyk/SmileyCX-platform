@@ -101,7 +101,7 @@ export default function RegisterForm({ termsVersion, privacyVersion }: Props) {
           </div>
 
           {resent ? (
-            <p className="text-sm text-success font-semibold mb-4">
+            <p className="text-sm text-success-ink font-semibold mb-4">
               Si un email était en attente, il a été renvoyé.
             </p>
           ) : (

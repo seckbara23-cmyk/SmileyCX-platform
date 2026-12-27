@@ -100,7 +100,10 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
               Connectez-vous pour consulter l&apos;état de votre commande. Si votre paiement a
               été confirmé, votre formation apparaîtra dans votre tableau de bord.
             </p>
-            <Actions primaryHref="/login" primaryLabel="Se connecter" />
+            <Actions
+              primaryHref={`/login?next=${encodeURIComponent(reference ? `/payment/success?ref=${reference}` : '/payment/success')}`}
+              primaryLabel="Se connecter"
+            />
           </div>
         </div>
       </div>
@@ -183,7 +186,8 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
             <h1 className="text-2xl font-extrabold text-primary mb-3">Paiement remboursé</h1>
             <p className="text-cx-gray">
               Ce paiement de <strong className="text-dark">{amountLabel}</strong> a été remboursé.
-              Pour toute question, contactez-nous en indiquant la référence ci-dessous.
+              Pour toute question, <Link href="/contact" className="underline text-primary">contactez-nous</Link> en
+              indiquant la référence ci-dessous.
             </p>
             <p className="text-xs text-cx-gray mt-4">
               Référence&nbsp;: <span className="font-mono">{String(payment.reference)}</span>
@@ -204,7 +208,8 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
             <h1 className="text-2xl font-extrabold text-primary mb-3">Paiement non abouti</h1>
             <p className="text-cx-gray">
               Ce paiement n&apos;a pas été finalisé. Si un montant a néanmoins été débité,
-              contactez-nous en indiquant la référence ci-dessous : nous le vérifierons
+              <Link href="/contact" className="underline text-primary">contactez-nous</Link> en indiquant la référence
+              ci-dessous : nous le vérifierons
               auprès de notre prestataire de paiement. Vous pouvez réessayer depuis le catalogue.
             </p>
             <p className="text-xs text-cx-gray mt-4">
@@ -238,6 +243,18 @@ export default async function PaymentSuccessPage({ searchParams }: Props) {
           <p className="text-xs text-cx-gray mt-1">
             Référence&nbsp;: <span className="font-mono">{String(payment.reference)}</span>
           </p>
+          <p className="text-sm text-cx-gray mt-4">
+            <strong className="text-dark">Ne payez pas une seconde fois.</strong> Si votre accès n&apos;est pas ouvert
+            d&apos;ici une heure, <Link href="/contact" className="underline text-primary">écrivez-nous</Link> en
+            indiquant cette référence.
+          </p>
+          {/* A plain link: it reloads the page, which reads the order again. */}
+          <a
+            href={`/payment/success?ref=${encodeURIComponent(String(payment.reference))}`}
+            className="mt-4 inline-block py-1 text-sm font-semibold text-primary underline"
+          >
+            Actualiser
+          </a>
           <Actions primaryHref="/dashboard" primaryLabel="Mon tableau de bord" />
         </div>
       </div>

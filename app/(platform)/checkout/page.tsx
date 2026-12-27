@@ -288,6 +288,10 @@ export default async function CheckoutPage({ searchParams }: Props) {
               resume={resume ? { resumable: resume.resumable } : null}
               methods={confirmedPaymentMethods().map(m => BICTORYS_METHOD_LABELS[m])}
             />
+            <p className="mt-4 text-sm text-cx-gray">
+              Une question ou un problème avec le paiement&nbsp;?{' '}
+              <Link href="/contact" className="underline text-primary">Contactez-nous</Link>.
+            </p>
           </div>
 
           {/* Order summary */}

@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import Image from 'next/image'
 import Link from 'next/link'
 import { ArrowRight, CheckCircle, Monitor, MapPin, Mail, Phone, BookOpen, Award, Users, UserCircle } from 'lucide-react'
@@ -19,6 +20,9 @@ const FEATURE_ITEMS = [
 /** XP-LAUNCH-FINAL-08: the offers read the packs; a minute bounds how stale a price can be. */
 export const revalidate = 60
 
+/** The rest comes from the root layout; the address belongs to this page alone. */
+export const metadata: Metadata = { alternates: { canonical: '/' } }
+
 export default function HomePage() {
   return (
     <>
@@ -34,7 +38,7 @@ export default function HomePage() {
 
               {/* Left: text */}
               <div>
-                <span className="inline-block bg-secondary/10 text-secondary text-xs font-semibold px-4 py-1.5 rounded-full mb-6 tracking-wide">
+                <span className="inline-block bg-secondary/10 text-secondary-ink text-xs font-semibold px-4 py-1.5 rounded-full mb-6 tracking-wide">
                   La Teranga au c&oelig;ur de l&apos;exp&eacute;rience client
                 </span>
                 <h1 className="text-3xl sm:text-4xl md:text-5xl font-extrabold leading-tight mb-5 tracking-tight text-dark">
@@ -99,7 +103,7 @@ export default function HomePage() {
                 section title — raised from text-xs to text-sm / md:text-base.
                 Typography only; the section layout is unchanged.
               */}
-              <span className="inline-block text-sm md:text-base font-bold text-secondary uppercase tracking-widest mb-3">
+              <span className="inline-block text-sm md:text-base font-bold text-secondary-ink uppercase tracking-widest mb-3">
                 Ce que nous offrons
               </span>
               <h2>Des formations adapt&eacute;es &agrave; vos besoins</h2>
@@ -341,7 +345,7 @@ export default function HomePage() {
                       Bient&ocirc;t disponible
                     </span>
                   </div>
-                  <p className="text-xs text-cx-gray leading-relaxed">
+                  <p className="text-xs text-dark/80 leading-relaxed">
                     Les formations en pr&eacute;sentiel seront propos&eacute;es prochainement.
                   </p>
                 </div>

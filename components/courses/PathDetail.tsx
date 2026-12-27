@@ -101,7 +101,7 @@ export default async function PathDetail({ code, kind }: Props) {
                         {c.title}
                       </h3>
                       {c.is_socle && (
-                        <span className="text-[10px] font-bold text-secondary bg-secondary/10 px-2 py-0.5 rounded-full uppercase tracking-wide">
+                        <span className="text-[10px] font-bold text-secondary-ink bg-secondary/10 px-2 py-0.5 rounded-full uppercase tracking-wide">
                           Socle commun
                         </span>
                       )}

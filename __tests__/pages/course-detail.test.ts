@@ -161,6 +161,19 @@ describe('HOTFIX-2 — course detail page', () => {
     await expect(renderPage(PUBLISHED_COURSE.slug)).resolves.toBeTruthy()
   })
 
+  it('a shared course shows its cover at a weight a messaging app accepts, not the original file', async () => {
+    const cover = 'https://ref.supabase.co/storage/v1/object/public/course-media/cover/a b.png'
+    fixture = { course: { ...PUBLISHED_COURSE, cover_url: cover } }
+    const mod = await import('@/app/(public)/courses/[slug]/page')
+    const meta = await (mod.generateMetadata as (p: { params: Promise<{ slug: string }> }) => Promise<{ openGraph?: { images?: { url: string }[] } }>)({
+      params: Promise.resolve({ slug: PUBLISHED_COURSE.slug }),
+    })
+    const url = new URL(meta.openGraph!.images![0].url)
+    expect(url.pathname).toBe('/_next/image')
+    expect(url.searchParams.get('url')).toBe(cover)
+    expect(url.searchParams.get('w')).toBe('828')
+  })
+
   it('generateMetadata does not throw when the course is missing', async () => {
     fixture = { course: null }
     const mod = await import('@/app/(public)/courses/[slug]/page')

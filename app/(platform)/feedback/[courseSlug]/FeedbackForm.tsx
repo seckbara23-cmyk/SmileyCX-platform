@@ -177,7 +177,7 @@ export default function FeedbackForm({ courseId }: Props) {
                 className={`px-5 py-2.5 rounded-xl text-sm font-semibold border-2 transition-colors ${
                   recommend === val
                     ? val
-                      ? 'border-success bg-success/10 text-success'
+                      ? 'border-success bg-success/10 text-success-ink'
                       : 'border-red-400 bg-red-50 text-red-600'
                     : 'border-black/[0.08] text-cx-gray hover:border-black/20'
                 }`}

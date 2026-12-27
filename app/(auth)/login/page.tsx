@@ -1,3 +1,4 @@
+import type { Metadata } from 'next'
 import { headers } from 'next/headers'
 import { isAdminHost, resolveHost } from '@/lib/hosts'
 import LoginForm from './LoginForm'
@@ -12,6 +13,8 @@ import LoginForm from './LoginForm'
 // private administration portal. force-dynamic makes that explicit rather than
 // relying on searchParams access as an implicit opt-out.
 export const dynamic = 'force-dynamic'
+
+export const metadata: Metadata = { title: 'Connexion', robots: { index: false, follow: false } }
 
 export default async function LoginPage({
   searchParams: searchParamsPromise,

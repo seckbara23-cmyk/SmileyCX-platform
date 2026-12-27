@@ -102,6 +102,25 @@ export function moduleQuizHref(
   return m ? `/learn/${courseSlug}/${m}/quiz` : null
 }
 
+/**
+ * CX-RAPID-09 LIV-01 — a lesson's formative warm-up, addressed by its own id.
+ *
+ * The warm-up used to be reached through the module-quiz URL, and that page
+ * serves the MODULE quiz first and the warm-up only as a fallback. Once a
+ * module had both, its warm-up could not be opened at all. Naming the quiz in
+ * the URL makes it reachable whatever else the module carries; the quiz page
+ * still checks that the quiz belongs to a lesson of that module.
+ */
+export function lessonQuizHref(
+  courseSlug: string,
+  moduleRef: ModuleRef | string | null | undefined,
+  quizId: string | null | undefined,
+): string | null {
+  const base = moduleQuizHref(courseSlug, moduleRef)
+  if (!base || !isRouteSegment(quizId)) return null
+  return `${base}?quiz=${encodeURIComponent(quizId)}`
+}
+
 /** The final exam has no variable segment beyond the course. */
 export function finalExamHref(courseSlug: string): string | null {
   return isRouteSegment(courseSlug) ? `/learn/${courseSlug}/final-exam` : null

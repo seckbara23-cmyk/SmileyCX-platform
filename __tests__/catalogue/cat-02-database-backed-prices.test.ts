@@ -231,7 +231,10 @@ describe('CAT-02 · 5. the CTA cannot promise what the gate refuses', () => {
     // CX-BICTORYS-02: the same per-visitor policy, now for Bictorys (the provider of new payments).
     expect(code).toMatch(/paidPurchaseAvailable\s*=\s*bictorysCheckoutAvailabilityFor\(user\?\.id \?\? null\)\.available && !isFree/)
     expect(code).toMatch(/paidPurchaseAvailable[\s\S]{0,160}\/checkout\?course=/)
-    expect(code).toMatch(/Inscription bient[oô]t disponible/)
+    // CX-RAPID-09 S2-05: the pending note names the purchase, never registration,
+    // which has been open since XPA-6A (and a guest never reads it at all).
+    expect(code).toMatch(/Achat en ligne bient[oô]t disponible/)
+    expect(code).not.toMatch(/Inscription bient[oô]t disponible/)
   })
 
   it('a guest is sent to log in, returning to the lesson', () => {

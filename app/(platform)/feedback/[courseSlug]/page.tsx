@@ -32,7 +32,7 @@ export default async function FeedbackPage({ params }: Props) {
 
         {/* Header */}
         <div className="mb-8">
-          <p className="text-xs font-bold text-secondary uppercase tracking-widest mb-2">
+          <p className="text-xs font-bold text-secondary-ink uppercase tracking-widest mb-2">
             Phase pilote
           </p>
           <h1 className="text-2xl sm:text-3xl font-extrabold text-dark mb-2">

@@ -17,7 +17,9 @@ export const metadata: Metadata = {
   description: SITE_DESCRIPTION,
   keywords: ['expérience client', 'formation CX', 'service client', 'relation client', 'Sénégal', 'Afrique', 'XP Client'],
   authors: [{ name: BRAND_LEGAL_NAME }],
-  alternates: { canonical: '/' },
+  // No `alternates.canonical` here: metadata is inherited, so a canonical at the
+  // root told search engines that every page that sets none (each course, contact,
+  // the legal pages) is a copy of the home page. Each indexable page names its own.
   openGraph: {
     type:        'website',
     locale:      'fr_FR',
