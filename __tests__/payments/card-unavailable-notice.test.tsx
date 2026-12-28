@@ -1,7 +1,7 @@
 // @vitest-environment node
 /**
  * The card notice: when payment methods are confirmed and the card is not one of them, the
- * learner reads it before leaving for the hosted page, which may still show a card tab.
+ * learner reads it before leaving for the hosted page, which may still show other tabs.
  */
 import { describe, it, expect, vi } from 'vitest'
 import { createElement } from 'react'
@@ -23,16 +23,17 @@ async function page(setting: string | undefined, resume: ResumeNotice | null = n
 }
 
 describe('the card notice before checkout', () => {
-  it('Wave only: names Wave and says the card is unavailable, tab or not', async () => {
+  it('Wave only: says the card is unavailable and to use Wave alone, whatever the tabs', async () => {
     const text = await page('wave')
     expect(text).toContain('Moyen de paiement disponible pour le moment : Wave.')
     expect(text).toMatch(NOTICE)
-    expect(text).toContain('même si la page de Bictorys affiche un onglet « Carte »')
+    expect(text).toContain('n’utilisez que Wave, même si d’autres onglets y apparaissent, comme « Carte » ou « MaxIt »')
   })
 
   it('several methods without the card: names them all', async () => {
     const text = await page('orange_money,wave')
     expect(text).toContain('Moyens de paiement disponibles pour le moment : Wave, Orange Money.')
+    expect(text).toContain('n’utilisez que ces moyens')
     expect(text).toMatch(NOTICE)
   })
 

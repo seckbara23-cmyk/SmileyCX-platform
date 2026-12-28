@@ -15,7 +15,7 @@ import type { CheckoutConsent } from '@/lib/legal/checkout-consent'
  * `methods` are the labels of the payment methods CONFIRMED for the merchant
  * account (BICTORYS_PAYMENT_METHODS, read on the server). With none confirmed it
  * names no method rather than a wrong one. When methods are confirmed and the card is
- * not one of them, the page says so: the hosted page may still show a card tab.
+ * not one of them, the page says so: the hosted page may still show other tabs.
  */
 
 /** What the checkout page knows of an attempt in flight. Never a URL or a token. */
@@ -124,8 +124,9 @@ export default function CheckoutButton({
             le moment&nbsp;: {methods.join(', ')}.
           </p>
           <p className="mt-1">
-            Le paiement par carte bancaire est temporairement indisponible, même si la page de Bictorys
-            affiche un onglet «&nbsp;Carte&nbsp;».
+            Le paiement par carte bancaire est temporairement indisponible. Sur la page de Bictorys,
+            n’utilisez que {methods.length === 1 ? methods[0] : 'ces moyens'}, même si d’autres onglets
+            y apparaissent, comme «&nbsp;Carte&nbsp;» ou «&nbsp;MaxIt&nbsp;».
           </p>
         </div>
       )}
