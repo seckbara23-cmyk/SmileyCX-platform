@@ -15,7 +15,7 @@ import type { CheckoutConsent } from '@/lib/legal/checkout-consent'
  * `methods` are the labels of the payment methods CONFIRMED for the merchant
  * account (BICTORYS_PAYMENT_METHODS, read on the server). With none confirmed it
  * names no method rather than a wrong one. When methods are confirmed and the card is
- * not one of them, the page says so: the hosted page may still show other tabs.
+ * not one of them, the page says so: the hosted page may still show a card tab.
  */
 
 /** What the checkout page knows of an attempt in flight. Never a URL or a token. */
@@ -35,8 +35,9 @@ function isSafeDestination(url: string): boolean {
   }
 }
 
-/** The card's label in BICTORYS_METHOD_LABELS, which is server-only. A test keeps them equal. */
+/** Labels of BICTORYS_METHOD_LABELS, which is server-only. A test keeps them equal. */
 const CARD_LABEL = 'carte bancaire'
+const ORANGE_MONEY_LABEL = 'Orange Money'
 
 const FALLBACK = 'Le paiement n’a pas pu être lancé. Veuillez réessayer.'
 
@@ -121,12 +122,15 @@ export default function CheckoutButton({
         <div role="note" className="rounded-cx border border-warning/40 bg-warning/10 p-4 text-sm text-dark">
           <p className="font-semibold">
             {methods.length === 1 ? 'Moyen de paiement disponible' : 'Moyens de paiement disponibles'} pour
-            le moment&nbsp;: {methods.join(', ')}.
+            le moment&nbsp;:{' '}
+            {methods.map(m => (m === ORANGE_MONEY_LABEL ? 'Orange Money (Max It)' : m)).join(' et ')}.
           </p>
           <p className="mt-1">
-            Le paiement par carte bancaire est temporairement indisponible. Sur la page de Bictorys,
-            n’utilisez que {methods.length === 1 ? methods[0] : 'ces moyens'}, même si d’autres onglets
-            y apparaissent, comme «&nbsp;Carte&nbsp;» ou «&nbsp;MaxIt&nbsp;».
+            {methods.includes(ORANGE_MONEY_LABEL) && (
+              <>Pour Orange Money, choisissez «&nbsp;MaxIt&nbsp;» sur la page de Bictorys. </>
+            )}
+            Le paiement par carte bancaire est temporairement indisponible, même si la page de Bictorys
+            affiche un onglet «&nbsp;Carte&nbsp;».
           </p>
         </div>
       )}
