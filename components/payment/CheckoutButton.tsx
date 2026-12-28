@@ -14,7 +14,8 @@ import type { CheckoutConsent } from '@/lib/legal/checkout-consent'
  *
  * `methods` are the labels of the payment methods CONFIRMED for the merchant
  * account (BICTORYS_PAYMENT_METHODS, read on the server). With none confirmed it
- * names no method rather than a wrong one.
+ * names no method rather than a wrong one. When methods are confirmed and the card is
+ * not one of them, the page says so: the hosted page may still show a card tab.
  */
 
 /** What the checkout page knows of an attempt in flight. Never a URL or a token. */
@@ -33,6 +34,9 @@ function isSafeDestination(url: string): boolean {
     return false
   }
 }
+
+/** The card's label in BICTORYS_METHOD_LABELS, which is server-only. A test keeps them equal. */
+const CARD_LABEL = 'carte bancaire'
 
 const FALLBACK = 'Le paiement n’a pas pu être lancé. Veuillez réessayer.'
 
@@ -112,6 +116,18 @@ export default function CheckoutButton({
           Vous allez être redirigé vers la page de paiement sécurisée de{' '}
           <strong className="text-dark">Bictorys</strong>, notre prestataire de paiement{methodSentence(methods)}.
         </p>
+      )}
+      {methods.length > 0 && !methods.includes(CARD_LABEL) && (
+        <div role="note" className="rounded-cx border border-warning/40 bg-warning/10 p-4 text-sm text-dark">
+          <p className="font-semibold">
+            {methods.length === 1 ? 'Moyen de paiement disponible' : 'Moyens de paiement disponibles'} pour
+            le moment&nbsp;: {methods.join(', ')}.
+          </p>
+          <p className="mt-1">
+            Le paiement par carte bancaire est temporairement indisponible, même si la page de Bictorys
+            affiche un onglet «&nbsp;Carte&nbsp;».
+          </p>
+        </div>
       )}
       <p className="text-xs text-cx-gray flex items-start gap-1.5">
         <Lock className="w-3.5 h-3.5 mt-0.5 text-success shrink-0" aria-hidden="true" />
