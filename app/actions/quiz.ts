@@ -11,6 +11,7 @@ import {
   countAttempts,
   FINAL_EXAM_MAX_ATTEMPTS,
 } from '@/lib/learn/assessment'
+import { grantedExamAttempts } from '@/lib/learn/attempt-grants'
 
 const log = createLogger('actions/quiz')
 
@@ -154,16 +155,28 @@ export async function submitQuizAnswers(input: {
   const userId = access.userId
 
   // ── 3. Attempt budget, final exams only ─────────────────────────────────
-  let attemptsUsed = 0
+  //
+  // QUI-14: the budget is the ratified three PLUS what an administrator granted
+  // this learner for this exam (none while migration 072 is not applied). A
+  // grant only raises the ceiling; attempts and scores are never deleted.
+  let attemptsUsed    = 0
+  let attemptsAllowed = FINAL_EXAM_MAX_ATTEMPTS
   if (isFinalExam) {
-    const used = await countAttempts(userId, quizId)
+    const [used, granted] = await Promise.all([
+      countAttempts(userId, quizId),
+      grantedExamAttempts(userId, quizId),
+    ])
     if (used === null) return { error: 'Service indisponible.' }
-    attemptsUsed = used
+    // An unreadable grant matters only once the ratified three are spent: before
+    // that it changes nothing, and it must not stop a learner from sitting them.
+    if (granted === null && used >= FINAL_EXAM_MAX_ATTEMPTS) return { error: 'Service indisponible.' }
+    attemptsUsed    = used
+    attemptsAllowed = FINAL_EXAM_MAX_ATTEMPTS + (granted ?? 0)
 
-    if (used >= FINAL_EXAM_MAX_ATTEMPTS) {
-      log.warn({ userId, quizId, used }, 'final exam attempt budget exhausted')
+    if (used >= attemptsAllowed) {
+      log.warn({ userId, quizId, used, allowed: attemptsAllowed }, 'final exam attempt budget exhausted')
       return {
-        error: `Vous avez utilisé vos ${FINAL_EXAM_MAX_ATTEMPTS} tentatives pour cet examen. Contactez-nous pour toute question.`,
+        error: `Vous avez utilisé vos ${attemptsAllowed} tentatives pour cet examen. Contactez-nous pour toute question.`,
         attemptsUsed: used,
         attemptsRemaining: 0,
       }
@@ -282,7 +295,7 @@ export async function submitQuizAnswers(input: {
       correctCount,
       totalQuestions,
       attemptsUsed:       used,
-      attemptsRemaining:  Math.max(0, FINAL_EXAM_MAX_ATTEMPTS - used),
+      attemptsRemaining:  Math.max(0, attemptsAllowed - used),
       restrictedFeedback: true,
     }
   }
@@ -297,5 +310,33 @@ export async function submitQuizAnswers(input: {
     dragMatchAnswers,
     explanations,
     restrictedFeedback: false,
+  }
+}
+
+/**
+ * How many final-exam tries the signed-in learner has, and how many are left.
+ *
+ * DISPLAY ONLY: `submitQuizAnswers` decides again on every submission. It reads
+ * the caller's own rows and nothing else, and answers null whenever it cannot
+ * say, in which case the page keeps the announcement it already shows.
+ */
+export async function finalExamAllowance(
+  quizId: string,
+): Promise<{ allowed: number; remaining: number } | null> {
+  if (!UuidSchema.safeParse(quizId).success) return null
+  try {
+    const { context } = await resolveQuizContext(quizId)
+    if (!context || context.kind !== 'final_exam') return null
+    const access = await resolveCourseAccessById(context.courseId)
+    if (!access.allowed || !access.userId) return null
+    const [used, granted] = await Promise.all([
+      countAttempts(access.userId, quizId),
+      grantedExamAttempts(access.userId, quizId),
+    ])
+    if (used === null || granted === null) return null
+    const allowed = FINAL_EXAM_MAX_ATTEMPTS + granted
+    return { allowed, remaining: Math.max(0, allowed - used) }
+  } catch {
+    return null
   }
 }

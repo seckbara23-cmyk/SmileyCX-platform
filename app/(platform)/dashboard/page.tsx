@@ -10,6 +10,7 @@ import IssueCertificateButton from '@/components/certificates/IssueCertificateBu
 import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
 import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
 import { courseEntryLabel, resolveCourseEntry, orderedLessons, reviewHref, type CourseEntryKind, type OutlineModule } from '@/lib/learn/resume'
+import { LESSON_OPENS_COLUMNS, lessonOpensFromResult } from '@/lib/learn/lesson-opens'
 import type { Metadata } from 'next'
 
 /** One row of the learner-safe `my_course_access` view (migration 037). */
@@ -97,6 +98,7 @@ export default async function DashboardPage() {
     { data: attemptRows },
     { data: finalExamRows },
     { data: quizRows },
+    opensResult,
   ] = await Promise.all([
     supabase.from('profiles').select('*').eq('id', user.id).single(),
     // The learner-safe view, NOT the entitlements table — that one is revoked
@@ -139,6 +141,10 @@ export default async function DashboardPage() {
     // CX-RAPID-09 (S2-10): the module quizzes of the courses this learner may
     // open (RLS-scoped); each course picks its own in memory.
     supabase.from('quizzes').select('id, module_id, course_id'),
+    // S2-17: the lessons this learner opened, for « Continuer ». Optional: when
+    // it cannot be read, the page resumes at the first incomplete lesson.
+    supabase.from('lesson_opens').select(LESSON_OPENS_COLUMNS).eq('user_id', user.id)
+      .then(r => r, () => null),
   ])
 
   if (!profile) redirect('/login')
@@ -155,6 +161,8 @@ export default async function DashboardPage() {
   )
 
   const completedLessonIds = new Set((completedRows ?? []).map(r => r.lesson_id as string))
+  // Null while openings are not recorded, or when they could not be read.
+  const opens = lessonOpensFromResult(opensResult)
 
   type AttemptRow = { quiz_id: string; score: number | null; max_score: number | null; passed: boolean | null }
   const attempts     = (attemptRows ?? []) as AttemptRow[]
@@ -224,7 +232,7 @@ export default async function DashboardPage() {
       courseSlug: course.slug,
       modules,
       completedLessonIds,
-      opens: null, // openings are not recorded: resume at the first incomplete lesson
+      opens, // rows of other courses are ignored: their lessons are not in this outline
       moduleQuizByModule,
       finalExamId,
       passedQuizIds,

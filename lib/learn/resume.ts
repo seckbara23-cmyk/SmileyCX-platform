@@ -16,25 +16,26 @@
  *      and lessons by `order_index`, ties broken by id, and the Introduction
  *      hoisted first.
  *   2. Nothing recorded where a learner left off, so the "resume point" could
- *      only ever be a guess from completions. When openings are recorded, the
- *      most recent `last_opened_at` is the resume point. They are not yet:
- *      every caller passes null today.
+ *      only ever be a guess from completions. Openings are recorded once
+ *      migration 070 is applied, and the most recent one is the resume point.
  *
  * ── THE RULE ──────────────────────────────────────────────────────────────
  *
- *   a. A recorded opening exists      → that lesson (the player restores the
+ *   a. Every lesson completed         → the first module quiz not passed, in
+ *                                       module order, then the final exam if
+ *                                       not passed, then the certificate page.
+ *                                       First, so that re-reading a lesson never
+ *                                       hides the exam or the certificate.
+ *   b. A recorded opening exists      → that lesson (the player restores the
  *                                       saved position itself), unless it is
  *                                       complete and was watched to the end,
  *                                       in which case the step after it.
- *   b. No opening, nothing completed  → the first lesson of the sequence
+ *   c. No opening, nothing completed  → the first lesson of the sequence
  *                                       (the Introduction when there is one).
- *   c. No opening, some completed     → the first incomplete lesson, in order.
- *   d. Every lesson completed         → the first module quiz not passed, in
- *                                       module order, then the final exam if
- *                                       not passed, then the certificate page.
+ *   d. No opening, some completed     → the first incomplete lesson, in order.
  *
- * While openings are not recorded, `opens` is null and rules b–d apply: the ordered
- * fallback, never a crash and never a reset. Nothing here writes anything.
+ * While openings are not recorded, `opens` is null and rules a, c and d apply: the
+ * ordered fallback, never a crash and never a reset. Nothing here writes anything.
  *
  * Pure and framework-free so the dashboard, the course page and the tests run
  * the same code.
@@ -179,9 +180,10 @@ export function resolveCourseEntry(i: CourseEntryInput): CourseEntry {
   const ordered = orderedLessons(i.modules)
   if (ordered.length === 0) return { kind: 'start', href: coursePageHref(i.courseSlug) }
 
-  const allDone = ordered.every(e => i.completedLessonIds.has(e.lesson.id))
+  // a. Every lesson done: the assessments, then the certificate.
+  if (ordered.every(e => i.completedLessonIds.has(e.lesson.id))) return afterAllLessons(i, ordered)
 
-  // a. The resume point.
+  // b. The resume point.
   const ids  = new Set(ordered.map(e => e.lesson.id))
   const last = latestOpen(i.opens, ids)
   if (last) {
@@ -197,10 +199,7 @@ export function resolveCourseEntry(i: CourseEntryInput): CourseEntry {
     }
   }
 
-  // d. Every lesson done: the assessments, then the certificate.
-  if (allDone) return afterAllLessons(i, ordered)
-
-  // b / c. The first incomplete lesson, in the order the player renders.
+  // c / d. The first incomplete lesson, in the order the player renders.
   const anyDone = ordered.some(e => i.completedLessonIds.has(e.lesson.id))
   const first   = ordered.find(e => !i.completedLessonIds.has(e.lesson.id))!
   return lessonEntry(i, first, anyDone || last ? 'lesson' : 'start')

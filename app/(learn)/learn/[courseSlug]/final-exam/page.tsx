@@ -5,7 +5,7 @@ import Image from 'next/image'
 import { CheckCircle, ChevronLeft, Loader2, Award, Star } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useParams, useRouter } from 'next/navigation'
-import { submitQuizAnswers } from '@/app/actions/quiz'
+import { finalExamAllowance, submitQuizAnswers } from '@/app/actions/quiz'
 import type { QuizSubmitResult } from '@/app/actions/quiz'
 import DragMatchQuestion, { type DragMatchOptions } from '@/components/quiz/DragMatchQuestion'
 import { orderQuestions, newAttemptSeed } from '@/lib/quiz/presentation'
@@ -78,6 +78,8 @@ export default function FinalExamPage() {
   const [shuffleSeed,       setShuffleSeed]       = useState(() => newAttemptSeed())
   // Attempt budget, as reported by the server after each submission.
   const [attemptsRemaining, setAttemptsRemaining] = useState<number | null>(null)
+  // QUI-14: tries our team added for this learner. Display only.
+  const [grantedTries,      setGrantedTries]      = useState(0)
 
   const loadData = useCallback(async () => {
     const { data: course } = await supabase
@@ -150,6 +152,16 @@ export default function FinalExamPage() {
         const threshold = certificateExamThreshold(fq.passing_score as number | null)
         if ((attempts ?? []).some(a => attemptMeetsThreshold({ score: a.score as number, maxScore: a.max_score as number }, threshold))) {
           setAlreadyPassed(true)
+        } else if ((attempts ?? []).length >= FINAL_EXAM_MAX_ATTEMPTS) {
+          // QUI-14: the announced tries are spent. Ask whether more were granted,
+          // without waiting; the page is unchanged when none were, or when the
+          // server cannot say. The server decides again on submission.
+          finalExamAllowance(fq.id as string).then(a => {
+            if (!a || a.allowed <= FINAL_EXAM_MAX_ATTEMPTS) return
+            setGrantedTries(a.allowed - FINAL_EXAM_MAX_ATTEMPTS)
+            // A submission already answered knows better than this read.
+            setAttemptsRemaining(prev => prev ?? a.remaining)
+          }).catch(() => {})
         }
       }
 
@@ -283,7 +295,7 @@ export default function FinalExamPage() {
                     <li>• Répondez à toutes les questions</li>
                     <li>• Cliquez sur «&nbsp;Vérifier mes réponses&nbsp;» pour voir votre score</li>
                     <li>• Vous devez obtenir au moins {requiredScore}&nbsp;% pour valider la formation</li>
-                    <li>• Vous disposez de {FINAL_EXAM_MAX_ATTEMPTS} tentatives pour cet examen&nbsp;: prenez le temps de revoir les leçons avant chacune</li>
+                    <li>• Vous disposez de {FINAL_EXAM_MAX_ATTEMPTS} tentatives pour cet examen{grantedTries > 0 && `, plus ${grantedTries} accordée${grantedTries > 1 ? 's' : ''} par notre équipe`}&nbsp;: prenez le temps de revoir les leçons avant chacune</li>
                   </ul>
                 </div>
               )}

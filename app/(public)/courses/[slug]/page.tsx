@@ -28,6 +28,7 @@ import FreeCourseStartForm from '@/components/learn/FreeCourseStartForm'
 import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
 import { classifyCourseQuizzes, summariseProgression, type CourseProgression } from '@/lib/learn/progression'
 import { resolveCourseEntry, orderedLessons, reviewHref } from '@/lib/learn/resume'
+import { LESSON_OPENS_COLUMNS, lessonOpensFromResult } from '@/lib/learn/lesson-opens'
 import type { Metadata } from 'next'
 
 const COURSE_META: Record<string, { number: number; objectives: string[]; image: string }> = {
@@ -262,7 +263,7 @@ export default async function CourseDetailPage({ params }: Props) {
     // the learner's own certificate, and attempts with their scores.
     const [
       { data: lessonProgress }, { data: courseQuizzes }, { data: finalExamQ },
-      { data: ownCert }, { data: attemptRows },
+      { data: ownCert }, { data: attemptRows }, opensResult,
     ] = await Promise.all([
       supabase.from('lesson_progress').select('lesson_id')
         .eq('user_id', user.id).eq('is_completed', true)
@@ -275,6 +276,10 @@ export default async function CourseDetailPage({ params }: Props) {
       supabase.from('certificates').select('id').eq('user_id', user.id).eq('course_id', dbCourse.id)
         .eq('status', 'valid').limit(1).maybeSingle(),
       supabase.from('quiz_attempts').select('quiz_id, score, max_score, passed').eq('user_id', user.id),
+      // S2-17: optional. Unreadable means « resume at the first incomplete lesson ».
+      supabase.from('lesson_opens').select(LESSON_OPENS_COLUMNS)
+        .eq('user_id', user.id).eq('course_id', dbCourse.id)
+        .then(r => r, () => null),
     ])
 
     const completedSet  = new Set((lessonProgress ?? []).map(r => r.lesson_id as string))
@@ -307,7 +312,7 @@ export default async function CourseDetailPage({ params }: Props) {
     })
     const entry = resolveCourseEntry({
       courseSlug: slug, modules: modules as any, completedLessonIds: completedSet,
-      opens: null, moduleQuizByModule,
+      opens: lessonOpensFromResult(opensResult), moduleQuizByModule,
       finalExamId: exam?.id ?? null, passedQuizIds: passedIds,
     })
     let nextStep: CourseProgress['nextStep'] =
