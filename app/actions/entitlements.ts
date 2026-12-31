@@ -31,6 +31,7 @@ import { logAuditEvent } from '@/lib/audit/log'
 import { createLogger } from '@/lib/logger'
 import {
   ADMIN_SELECTABLE_SOURCES,
+  extendedExpiry,
   validateExpiry,
   LIVE_STATUSES,
   type EntitlementSource,
@@ -291,6 +292,67 @@ export async function revokeEntitlement(entitlementId: string, reason?: string):
 
 export async function cancelEntitlement(entitlementId: string, reason?: string) {
   return transition(entitlementId, 'CANCELLED', reason, 'entitlement.cancelled')
+}
+
+// ── Extend (ADM-04) ──────────────────────────────────────────────────────────
+
+/**
+ * Move the end of a live access to a later day.
+ *
+ * The same access goes on: same source, same order, same start, same progress.
+ * It is not a new sale and touches no payment. A suspended access stays
+ * suspended. An access already marked REVOKED, EXPIRED or CANCELLED is history:
+ * the answer there is a new access, as for every other transition.
+ */
+export async function extendEntitlement(entitlementId: string, day: string, reason: string): Promise<EntitlementActionResult> {
+  const admin = await requirePlatformAdmin()
+  const { ip, userAgent } = await actorContext()
+  const why = (reason ?? '').trim()
+  if (why.length < 5) return { ok: false, message: 'Indiquez un motif (5 caractères minimum). Rien n’a été modifié.' }
+
+  const db = createAdminClient()
+  const { data: current, error: readError } = await db
+    .from('entitlements')
+    .select('id, user_id, course_id, status, source, expires_at')
+    .eq('id', entitlementId)
+    .maybeSingle()
+  if (readError) return { ok: false, message: 'Cet accès n’a pas pu être lu. Rien n’a été modifié.' }
+  if (!current) return { ok: false, message: 'Accès introuvable.' }
+  if (!['ACTIVE', 'SUSPENDED'].includes(current.status)) {
+    return { ok: false, message: 'Cet accès est terminé ou pas encore activé. Créez un nouvel accès.' }
+  }
+
+  const next = extendedExpiry(current.expires_at as string | null, day)
+  if (!next.ok) return { ok: false, message: next.error }
+
+  const record = (outcome: 'success' | 'failure', detail?: string) => logAuditEvent({
+    eventType: 'entitlement.extended', actorType: 'admin', actorId: admin.id, actorEmail: admin.email,
+    subjectUserId: current.user_id, method: 'admin_panel', outcome,
+    reason: detail ?? why.slice(0, 500), ip, userAgent,
+    metadata: {
+      entitlementId, courseId: current.course_id, source: current.source, status: current.status,
+      previousExpiresAt: current.expires_at, newExpiresAt: next.expiresAt,
+    },
+  })
+
+  // Only over the date and status just read: two administrators, or a double
+  // click, never add up, and an access revoked meanwhile is not reopened.
+  const { data: changed, error } = await db
+    .from('entitlements')
+    .update({ expires_at: next.expiresAt })
+    .eq('id', entitlementId)
+    .eq('status', current.status)
+    .eq('expires_at', current.expires_at as string)
+    .select('id')
+  if (error) {
+    await record('failure', error.message)
+    return { ok: false, message: 'La prolongation n’a pas pu être enregistrée.' }
+  }
+  if (!changed?.length) return { ok: false, message: 'Cet accès a changé entre-temps. Actualisez la page.' }
+
+  await record('success')
+  revalidatePath('/admin/entitlements')
+  return { ok: true, message: 'Accès prolongé.' }
 }
 
 // ── Expiry materialisation ──────────────────────────────────────────────────

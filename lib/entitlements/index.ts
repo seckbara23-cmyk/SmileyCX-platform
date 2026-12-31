@@ -121,6 +121,39 @@ export function validateExpiry(
   return { ok: true }
 }
 
+// ── Extension (ADM-04) ───────────────────────────────────────────────────────
+
+/** A typing error in the year must not open a course for a decade. */
+export const MAX_EXTENSION_DAYS = 366
+
+/**
+ * The new end of a live access, from the day an administrator picked.
+ *
+ * Only ever LATER: shortening an access is a revocation or a suspension, never
+ * an « extension ». The time of day of the current end is kept, so a day added
+ * is a whole day. The limit counts from the later of today and the current end.
+ */
+export function extendedExpiry(
+  currentExpiresAt: string | null,
+  day: string,
+  now: Date = new Date(),
+): { ok: true; expiresAt: string } | { ok: false; error: string } {
+  if (!currentExpiresAt) return { ok: false, error: 'Cet accès n’a pas de date de fin : il n’y a rien à prolonger.' }
+  const current = new Date(currentExpiresAt)
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (!m || Number.isNaN(current.getTime())) return { ok: false, error: 'Date invalide. Rien n’a été modifié.' }
+  const next = new Date(current)
+  next.setUTCFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
+  if (next.toISOString().slice(0, 10) !== day) return { ok: false, error: 'Date invalide. Rien n’a été modifié.' }
+  if (next <= current) return { ok: false, error: 'La nouvelle date doit être après la date de fin actuelle. Rien n’a été modifié.' }
+  if (next <= now) return { ok: false, error: 'La nouvelle date doit être dans le futur. Rien n’a été modifié.' }
+  const from = Math.max(now.getTime(), current.getTime())
+  if (next.getTime() - from > MAX_EXTENSION_DAYS * 86_400_000) {
+    return { ok: false, error: 'Une prolongation ne dépasse pas un an. Rien n’a été modifié.' }
+  }
+  return { ok: true, expiresAt: next.toISOString() }
+}
+
 // ── The access predicate ────────────────────────────────────────────────────
 
 export interface EntitlementLike {
