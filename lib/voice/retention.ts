@@ -7,8 +7,8 @@ import { ERASURE_QUEUE } from '@/lib/voice/erasure'
 
 /**
  * XP-F2-03/04 — transcript retention and provider erasure, as a tested
- * mechanism. NOT SCHEDULED: the only caller is the route
- * `app/api/voice/retention`, which no cron lists.
+ * mechanism. The only caller is the route `app/api/voice/retention`, which
+ * `vercel.json` runs once a day.
  *
  * POLICY: voice content is kept 30 days.
  * `APPROVED_TRANSCRIPT_RETENTION_DAYS` is that period. The environment variable

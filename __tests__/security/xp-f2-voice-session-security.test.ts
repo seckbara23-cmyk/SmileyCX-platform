@@ -10,7 +10,7 @@
  * XP-F2-04 adds the erasure queue, the admin account deletion, the retention
  * route and the restricted-UAT gate. XP-F2-03 adds: self-assessment is never constrained by the voice policy, the
  * reviewed brief reaches the learner, the transcript guards in the feedback,
- * the erasure retry, and the (unscheduled) retention purge.
+ * the erasure retry, and the daily retention purge.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync, readdirSync, statSync } from 'node:fs'
@@ -759,6 +759,19 @@ describe('XP-F2-04: transcript retention, configurable, alerting, and scheduled 
       expect(state.audits.filter(a => a.eventType === 'voice.retention_purged')).toEqual([])
     })
 
+    it('while voice is closed, the daily run finds nothing, calls nobody and answers 200', async () => {
+      vi.stubEnv('CRON_SECRET', SECRET)
+      state.db.ai_sessions = [{ id: 'SELF', mode: 'self', status: 'completed', started_at: T(60 * 24 * 400), provider_conversation_id: null }]
+      state.db.voice_provider_erasures = []
+      const turns = state.db.ai_turns.length
+      const res = await call(`Bearer ${SECRET}`)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toMatchObject({ ok: true, sessionsPurged: 0, providerDeleted: 0, queueCompleted: 0, errors: 0 })
+      expect(state.db.ai_turns).toHaveLength(turns)
+      expect(state.db.ai_sessions).toEqual([expect.objectContaining({ id: 'SELF' })])
+      expect(providerCalls()).toEqual([])
+    })
+
     it('authorised, with the approved period by default: purges, and answers with counts only', async () => {
       vi.stubEnv('CRON_SECRET', SECRET)
       // « Now » is the real clock here: age the fixtures against it.
@@ -780,7 +793,7 @@ describe('XP-F2-04: transcript retention, configurable, alerting, and scheduled 
     })
   })
 
-  it('nothing schedules the run: one unlisted route calls it, and no cron', () => {
+  it('one route calls the run, and one daily schedule calls the route', () => {
     const root = process.cwd()
     const hits: string[] = []
     const walk = (dir: string) => {
@@ -792,8 +805,9 @@ describe('XP-F2-04: transcript retention, configurable, alerting, and scheduled 
     }
     for (const d of ['app', 'lib', 'scripts', 'components']) walk(d)
     expect(hits.sort()).toEqual(['app/api/voice/retention/route.ts', 'lib/voice/retention.ts'])
-    const crons = (JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')).crons ?? []) as { path: string }[]
-    expect(crons.map(c => c.path)).toEqual(['/api/payments/paytech/reconcile'])
+    const crons = (JSON.parse(readFileSync(join(root, 'vercel.json'), 'utf8')).crons ?? []) as { path: string; schedule: string }[]
+    // Daily is what keeps the 30-day promise; never at the minutes of the payment control.
+    expect(crons.filter(c => c.path === '/api/voice/retention')).toEqual([{ path: '/api/voice/retention', schedule: '41 3 * * *' }])
     // The approved period lives in one place.
     expect(readFileSync(join(root, 'lib/voice/retention.ts'), 'utf8')).toContain('export const APPROVED_TRANSCRIPT_RETENTION_DAYS = 30')
   })

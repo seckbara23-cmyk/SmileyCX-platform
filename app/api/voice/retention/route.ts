@@ -7,10 +7,10 @@ import { createLogger } from '@/lib/logger'
 /**
  * Voice retention and provider-erasure run — XP-F2-04.
  *
- * `GET /api/voice/retention`. NOT SCHEDULED: `vercel.json` lists no cron for
- * it, and a test keeps it that way until a schedule is decided. It
- * exists so the mechanism can be exercised deliberately, and scheduled later by
- * a one-line reviewed change.
+ * `GET /api/voice/retention`, once a day at 03:41 UTC (`vercel.json`), away from
+ * the hourly payment control. The screens and the consent promise 30 days, so
+ * the run is scheduled with the code that makes the promise, before voice
+ * opens: with no voice session it finds nothing and changes nothing.
  *
  * Authentication is the cron secret, as for the payment reconciliation: without
  * `CRON_SECRET` it refuses everything (503), and the comparison is constant

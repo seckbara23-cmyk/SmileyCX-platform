@@ -51,8 +51,8 @@ leaves first), the screen reports it (`reportVoiceNotStarted`) and the attempt i
   closed. Attempts already used stay counted.
 - An administrator can do the same from the user's page. Deleting an account handles the provider copies first.
 - Voice content is kept 30 days. `GET /api/voice/retention` (authenticated by `CRON_SECRET`) purges what is older and
-  retries the queue; `?dryRun=1` only counts. **Nothing schedules it.** It must run regularly before voice opens,
-  because the screens and the consent rely on it.
+  retries the queue; `?dryRun=1` only counts. `vercel.json` runs it every day at 03:41 UTC, open or closed: the screens
+  and the consent rely on it. It answers 500 when a run failed or a provider copy is late by more than 3 days.
 
 ## Changing a customer
 

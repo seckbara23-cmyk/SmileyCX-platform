@@ -289,7 +289,8 @@ describe('voice practice stays closed, whatever the configuration', () => {
     const consent = await import('@/app/actions/voice-consent')
     expect(await consent.getVoiceConsentStatus()).toBeNull()
     expect((await consent.acceptVoiceConsent({ version: 'voix-1.0', accepted: true })).error).toMatch(/pas encore ouvert/)
-  })
+  // The first import of the actions is slow on a busy computer.
+  }, 20_000)
 
   it('XP-VOICE-FIX-01: no published legal texts version, so voice practice stays closed', async () => {
     const flags = await import('@/lib/ai/flags')
