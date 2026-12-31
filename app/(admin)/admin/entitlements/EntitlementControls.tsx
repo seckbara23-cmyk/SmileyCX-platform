@@ -1,7 +1,8 @@
 'use client'
 import { useState, useTransition } from 'react'
-import { Pause, Play, Ban, RefreshCw } from 'lucide-react'
+import { Pause, Play, Ban, RefreshCw, CalendarPlus } from 'lucide-react'
 import {
+  extendEntitlement,
   suspendEntitlement,
   reinstateEntitlement,
   revokeEntitlement,
@@ -21,12 +22,15 @@ import {
 export function EntitlementControls({
   entitlementId,
   status,
+  expiresAt,
 }: {
   entitlementId: string
   status: string
+  expiresAt: string | null
 }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
+  const [extending, setExtending] = useState(false)
 
   const terminal = ['REVOKED', 'EXPIRED', 'CANCELLED'].includes(status)
   if (terminal) {
@@ -69,6 +73,18 @@ export function EntitlementControls({
           </button>
         )}
 
+        {expiresAt && (status === 'ACTIVE' || status === 'SUSPENDED') && (
+          <button
+            type="button"
+            disabled={pending}
+            aria-expanded={extending}
+            onClick={() => { setError(''); setExtending(v => !v) }}
+            className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50"
+          >
+            <CalendarPlus className="w-3 h-3" /> Prolonger
+          </button>
+        )}
+
         <button
           type="button"
           disabled={pending}
@@ -86,8 +102,57 @@ export function EntitlementControls({
           <Ban className="w-3 h-3" /> Révoquer
         </button>
       </div>
-      {error && <span className="text-[10px] text-red-600 max-w-[220px] text-right">{error}</span>}
+      {extending && expiresAt && (
+        <ExtendForm
+          key={expiresAt}
+          expiresAt={expiresAt}
+          pending={pending}
+          onSubmit={(day, reason) => run(async () => {
+            const r = await extendEntitlement(entitlementId, day, reason)
+            if (r.ok) setExtending(false)
+            return r
+          })}
+        />
+      )}
+      {error && <span role="alert" className="text-[10px] text-red-600 max-w-[220px] text-right">{error}</span>}
     </div>
+  )
+}
+
+const DAY_MS = 86_400_000
+
+/** ADM-04 — a later end date for the same access. Proposes 30 more days. */
+function ExtendForm({ expiresAt, pending, onSubmit }: {
+  expiresAt: string
+  pending: boolean
+  onSubmit: (_day: string, _reason: string) => void
+}) {
+  const [from] = useState(() => Math.max(Date.now(), new Date(expiresAt).getTime()))
+  const [day, setDay] = useState(() => new Date(from + 30 * DAY_MS).toISOString().slice(0, 10))
+  const [reason, setReason] = useState('')
+  const field = 'w-full px-2 py-1 text-[11px] rounded-md border border-black/[0.12] bg-white'
+
+  return (
+    <form
+      className="w-56 p-2.5 rounded-cx bg-light border border-black/[0.08] flex flex-col gap-1.5 text-left"
+      onSubmit={e => { e.preventDefault(); onSubmit(day, reason) }}
+    >
+      <label className="text-[10px] font-semibold text-cx-gray">
+        Nouvelle date de fin
+        <input
+          type="date" required value={day} onChange={e => setDay(e.target.value)} className={field}
+          min={new Date(new Date(expiresAt).getTime() + DAY_MS).toISOString().slice(0, 10)}
+        />
+      </label>
+      <label className="text-[10px] font-semibold text-cx-gray">
+        Motif (conservé dans le journal)
+        <input type="text" required minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} className={field} />
+      </label>
+      <p className="text-[10px] text-cx-gray">30 jours de plus sont proposés. La progression et la commande ne changent pas.</p>
+      <button type="submit" disabled={pending} className="px-2 py-1 text-[11px] font-semibold rounded-md bg-dark text-white disabled:opacity-50">
+        {pending ? 'Enregistrement…' : 'Prolonger cet accès'}
+      </button>
+    </form>
   )
 }
 
