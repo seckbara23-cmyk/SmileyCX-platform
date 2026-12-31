@@ -1,10 +1,12 @@
-import { ShoppingBag, FileCheck2, UserCheck, CheckSquare, Square } from 'lucide-react'
+import { ShoppingBag, FileCheck2, UserCheck, BookOpenCheck, ClipboardCheck, CheckSquare, Square } from 'lucide-react'
 import { loadCustomerRecord } from '@/lib/admin/customer-record'
-import { formatDateTime, ORDER_STATUS_LABEL, type OrderConsentEvidence } from '@/lib/admin/customer-evidence'
+import { formatDateTime, ORDER_STATUS_LABEL, type LessonMoment, type OrderConsentEvidence } from '@/lib/admin/customer-evidence'
+import GrantAttemptsForm from './GrantAttemptsForm'
 
 /**
  * What support needs about one customer: the state of the account, every order
- * with the conditions accepted on it, and what was accepted at registration.
+ * with the conditions accepted on it, what was accepted at registration, the
+ * lessons opened and completed, and the final-exam tries.
  *
  * The page has already called requirePlatformAdmin(); rendered only there.
  */
@@ -50,9 +52,18 @@ function ConsentLine({ consent }: { consent: OrderConsentEvidence | null }) {
   )
 }
 
+function Moment({ at }: { at: LessonMoment }) {
+  return (
+    <>
+      « {at.title} »{at.moduleTitle && <span className="text-gray-400"> ({at.moduleTitle})</span>}
+      {' '}le <span className="font-semibold">{formatDateTime(at.at)}</span>
+    </>
+  )
+}
+
 export default async function CustomerSupportPanels({ userId }: { userId: string }) {
   const record = await loadCustomerRecord(userId)
-  const { orders, acceptances, account } = record
+  const { orders, acceptances, account, activity, exams } = record
 
   return (
     <>
@@ -139,6 +150,110 @@ export default async function CustomerSupportPanels({ userId }: { userId: string
         <p className="text-[11px] text-gray-400 mt-2">
           Les CGV et les deux autres cases sont acceptées à chaque achat : voir la preuve sous chaque commande.
           Heures affichées à Dakar (GMT).
+        </p>
+      </section>
+
+      {/* ── First opening, apart from first completion ───────────────────── */}
+      <section className={card} aria-labelledby="openings-heading">
+        <h2 id="openings-heading" className={h2}>
+          <BookOpenCheck className="w-4 h-4" /> Leçons ouvertes et terminées
+        </h2>
+        {!activity.readable ? <Unavailable what="Le relevé des leçons" /> : (
+          <>
+            {activity.opensState === 'ok' && (
+              <p className="text-[11px] text-gray-400 mt-1">
+                Une leçon ouverte n&apos;est pas une leçon terminée. Les ouvertures antérieures à l&apos;activation du
+                suivi ne sont pas connues, et une absence ne prouve pas qu&apos;une leçon n&apos;a jamais été ouverte.
+              </p>
+            )}
+            {activity.opensState === 'not_enabled' && (
+              <p className="text-xs text-amber-700 mt-2">
+                Suivi des ouvertures non activé. Seules les leçons terminées sont connues.
+              </p>
+            )}
+            {activity.opensState === 'unavailable' && <Unavailable what="Le registre des ouvertures" />}
+            {activity.courses.length === 0 ? (
+              <p className="text-xs text-gray-500 mt-2">Aucune formation.</p>
+            ) : (
+              <ul className="mt-3 divide-y divide-gray-100">
+                {activity.courses.map(c => (
+                  <li key={c.courseId} className="py-2.5 text-xs text-gray-700 space-y-0.5">
+                    <p className="font-semibold text-gray-900">{c.courseTitle}</p>
+                    {activity.opensState === 'ok' && (
+                      <p>
+                        Première leçon ouverte :{' '}
+                        {c.firstOpened ? <Moment at={c.firstOpened} /> : <span className="text-gray-500">aucune ouverture enregistrée</span>}
+                      </p>
+                    )}
+                    {c.lastOpened && (
+                      <p className="text-gray-500">
+                        Dernière leçon ouverte : <Moment at={c.lastOpened} /> · {c.openedLessons} leçon{c.openedLessons !== 1 ? 's' : ''} ouverte{c.openedLessons !== 1 ? 's' : ''}
+                      </p>
+                    )}
+                    <p>
+                      Première leçon terminée :{' '}
+                      {!activity.completionsReadable
+                        ? <span className="text-red-600">illisible</span>
+                        : c.firstCompleted
+                          ? <><Moment at={c.firstCompleted} /> · {c.completedLessons} terminée{c.completedLessons !== 1 ? 's' : ''}</>
+                          : <span className="text-gray-500">aucune</span>}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
+        )}
+      </section>
+
+      {/* ── Final-exam tries, and the recorded way to add some ───────────── */}
+      <section className={card} aria-labelledby="exams-heading">
+        <h2 id="exams-heading" className={h2}>
+          <ClipboardCheck className="w-4 h-4" /> Examens finaux : tentatives
+        </h2>
+        {!exams.readable ? <Unavailable what="Le relevé des tentatives" /> : exams.rows.length === 0 ? (
+          <p className="text-xs text-gray-500 mt-2">Aucun examen final dans les formations de cet apprenant.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-gray-100">
+            {exams.rows.map(x => (
+              <li key={x.quizId} className="py-3 text-xs text-gray-700">
+                <p className="font-semibold text-gray-900">{x.courseTitle} · {x.title}</p>
+                <p className="mt-0.5">
+                  {x.budget.used} tentative{x.budget.used !== 1 ? 's' : ''} sur {x.budget.allowed}
+                  {x.budget.granted > 0 && <span className="text-gray-500"> (dont {x.budget.granted} accordée{x.budget.granted !== 1 ? 's' : ''})</span>}
+                  {' '}· {x.passed ? <span className="text-green-700 font-semibold">réussi</span> : 'non réussi'}
+                  {x.bestScore !== null && <> · meilleur score {x.bestScore} %</>}
+                  {x.budget.exhausted && !x.passed && exams.grantsState !== 'unavailable' && (
+                    <span className="text-red-600 font-semibold"> · plus aucune tentative</span>
+                  )}
+                </p>
+                {x.attempts.length > 0 && (
+                  <p className="text-[11px] text-gray-400 mt-0.5">
+                    {x.attempts.map((a, i) => `${i + 1}. ${formatDateTime(a.at)} : ${a.score ?? '—'} % (${a.passed ? 'réussie' : 'échouée'})`).join(' · ')}
+                  </p>
+                )}
+                {x.grants.length > 0 && (
+                  <ul className="text-[11px] text-gray-500 mt-1 space-y-0.5">
+                    {x.grants.map((g, i) => (
+                      <li key={i}>+{g.extra} le {formatDateTime(g.at)}{g.by ? ` par ${g.by}` : ''} : {g.reason}</li>
+                    ))}
+                  </ul>
+                )}
+                {exams.grantsState === 'ok' && !x.passed && (
+                  <GrantAttemptsForm userId={userId} quizId={x.quizId} examTitle={x.title} />
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {exams.grantsState === 'not_enabled' && (
+          <p className="text-xs text-amber-700 mt-2">
+            Le déblocage des tentatives n&apos;est pas encore activé. En attendant, la limite reste de 3 tentatives.
+          </p>
+        )}
+        {exams.grantsState === 'unavailable' && <Unavailable what="Le registre des tentatives accordées" />}
+        <p className="text-[11px] text-gray-400 mt-2">
+          Accorder des tentatives ne supprime aucune tentative ni aucun score.
         </p>
       </section>
     </>

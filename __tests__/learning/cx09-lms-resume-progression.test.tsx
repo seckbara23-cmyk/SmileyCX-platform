@@ -15,6 +15,8 @@ import {
   lessonProgressLabel, moduleQuizLabel, finalExamLabel,
 } from '@/lib/learn/progression'
 import { lessonQuizHref } from '@/lib/learn/routes'
+import { lessonOpensFromResult } from '@/lib/learn/lesson-opens'
+import { isMissingObject } from '@/lib/supabase/missing-object'
 import CourseProgressSummary from '@/components/learn/CourseProgressSummary'
 
 vi.mock('next/link', () => ({
@@ -102,7 +104,7 @@ describe('S2-17 · « Continuer » opens the last lesson left', () => {
     expect(latestOpen([open('gone', '2026-11-21T00:00:00Z', 10)], new Set(['intro']))).toBeNull()
   })
 
-  it('without recorded openings (opens = null, today’s production) the ordered fallback applies and progress is untouched', () => {
+  it('without recorded openings (opens = null: migration 070 not applied) the ordered fallback applies and progress is untouched', () => {
     const done = new Set(['intro', 'm1l1'])
     const e = resolveCourseEntry(input({ completedLessonIds: done, opens: null }))
     expect(e).toEqual({ kind: 'lesson', href: '/learn/c1-f1/m1/m1l2' })
@@ -118,6 +120,36 @@ describe('S2-17 · « Continuer » opens the last lesson left', () => {
       .toBe('final-exam')
     expect(resolveCourseEntry(input({ completedLessonIds: all, passedQuizIds: new Set(['q1', 'q2', 'exam']) })))
       .toEqual({ kind: 'certificate', href: '/certificate/c1-f1' })
+  })
+
+  it('every lesson done, then one re-read midway: the exam and the certificate stay the next step', () => {
+    const all   = new Set(OUTLINE.flatMap(m => m.lessons.map(l => l.id)))
+    const opens = [open('m1l1', '2026-11-20T09:00:00Z', 90)]
+    expect(resolveCourseEntry(input({ completedLessonIds: all, opens, passedQuizIds: new Set(['q1', 'q2']) })).kind)
+      .toBe('final-exam')
+    expect(resolveCourseEntry(input({ completedLessonIds: all, opens, passedQuizIds: new Set(['q1', 'q2', 'exam']) })).kind)
+      .toBe('certificate')
+  })
+
+  it('opened but nothing recorded for this course: the ordered rule, as without openings', () => {
+    const done = new Set(['intro', 'm1l1'])
+    expect(resolveCourseEntry(input({ completedLessonIds: done, opens: [] })))
+      .toEqual(resolveCourseEntry(input({ completedLessonIds: done, opens: null })))
+  })
+
+  it('an unreadable or missing table reads as « unknown », never as an empty history', () => {
+    expect(lessonOpensFromResult({ data: null, error: { code: 'PGRST205' } })).toBeNull()
+    expect(lessonOpensFromResult(null)).toBeNull()
+    expect(lessonOpensFromResult({ data: [], error: null })).toEqual([])
+  })
+
+  it.each(['42P01', '42883', 'PGRST205', 'PGRST202'])('%s means « not migrated yet »', code => {
+    expect(isMissingObject({ code })).toBe(true)
+  })
+  it('no other error does', () => {
+    for (const e of [{ code: '42501' }, { code: '57014' }, {}, null, new Error('relation does not exist')]) {
+      expect(isMissingObject(e)).toBe(false)
+    }
   })
 })
 

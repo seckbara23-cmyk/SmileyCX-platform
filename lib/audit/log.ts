@@ -99,6 +99,9 @@ export type AuditEventType =
   // An administrator's override is audited by migration 069 in the database.
   | 'certificate.issued'
   | 'certificate.issuance_refused'
+  // QUI-14 — extra final-exam tries. Migration 072 writes the success in the
+  // same transaction as the grant; the application writes refusals only.
+  | 'assessment.attempts_granted'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'

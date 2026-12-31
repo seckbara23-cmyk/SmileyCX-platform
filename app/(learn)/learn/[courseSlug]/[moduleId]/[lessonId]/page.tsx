@@ -20,6 +20,8 @@ import VoicePracticeBlock from '@/components/ai/VoicePracticeBlock'
 import { VOICE_PRACTICE_OPEN } from '@/lib/ai/flags'
 import { fetchVoiceScenario, type VoiceScenario } from '@/app/actions/ai-practice'
 import { completeLesson } from '@/app/actions/progress'
+import { useLessonOpenTracking } from '@/components/lms/useLessonOpenTracking'
+import ResumeNotice from '@/components/lms/ResumeNotice'
 import LessonQuizCard from '@/components/lms/LessonQuizCard'
 import { lessonQuizHref } from '@/lib/learn/routes'
 
@@ -80,6 +82,10 @@ export default function LessonPlayerPage() {
   const autoCompletedRef = useRef(false)
   const progressRef      = useRef<Record<string, boolean>>({})
   const courseIdRef      = useRef<string | null>(null)
+
+  // S2-17: report the opening and the position, and resume where the learner
+  // left off. Nothing on this page waits for it; see the hook.
+  const tracking = useLessonOpenTracking({ lessonId: lesson?.id ?? null, enabled: userId !== null, videoRef })
 
   // ── Progress persistence helpers ──────────────────────────────────────────
   // Key is scoped to the real course UUID so multiple courses never collide.
@@ -482,6 +488,7 @@ export default function LessonPlayerPage() {
 
   // ── Video: complete within final 2 s — save progress, suppress countdown ──
   function handleVideoTimeUpdate() {
+    tracking.onTimeUpdate()
     if (completed || autoCompletedRef.current || !videoRef.current) return
     const { currentTime, duration, seeking } = videoRef.current
     if (seeking) return
@@ -493,6 +500,7 @@ export default function LessonPlayerPage() {
 
   // ── Video: capture real duration from metadata for the lesson info strip ──
   function handleVideoLoadedMetadata() {
+    tracking.onLoadedMetadata()
     const dur = videoRef.current?.duration
     if (dur && isFinite(dur) && dur > 0) setVideoDuration(Math.ceil(dur / 60))
   }
@@ -726,6 +734,7 @@ export default function LessonPlayerPage() {
                     title={lesson.title}
                     onLoadedMetadata={handleVideoLoadedMetadata}
                     onTimeUpdate={handleVideoTimeUpdate}
+                    onPause={tracking.onPause}
                     onEnded={handleVideoEnded}
                   >
                     {subtitleSrc && (
@@ -778,6 +787,10 @@ export default function LessonPlayerPage() {
                   onCancel={() => setAutoAdvanceCancelled(true)}
                 />
               </div>
+            )}
+
+            {tracking.resumedAt !== null && (
+              <ResumeNotice at={tracking.resumedAt} onRestart={tracking.restart} />
             )}
 
             <h1 className="text-2xl font-extrabold text-white mb-1.5">{lesson.title}</h1>

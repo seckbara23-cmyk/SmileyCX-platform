@@ -407,9 +407,11 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
   it('this slice added no migration, and 062 is untouched', () => {
     const migs = readdirSync(join(ROOT, 'supabase/migrations')).filter(f => f.endsWith('.sql'))
     // XP-PAYTECH-04 authored 063 (the payment state machine); it is admitted by name.
-    expect(migs).toHaveLength(67)  // XP-PAYTECH-P7 authored 067, CX-RAPID-09 authored 069 (certificate eligibility), admitted by name below
+    expect(migs).toHaveLength(69)  // XP-PAYTECH-P7 authored 067, CX-RAPID-09 authored 069 (certificate eligibility), 070 (lesson openings) and 072 (exam tries), admitted by name below
     expect(migs).toContain('067_commercial_price_audit.sql')
     expect(migs).toContain('069_certificate_eligibility.sql')
+    expect(migs).toContain('070_lesson_opens.sql')
+    expect(migs).toContain('072_admin_support.sql')
     expect(migs).toContain('073_shared_counter_privileges.sql')
     expect(migs).toContain('063_payment_state_machine.sql')
     // XP-PAYTECH-05 authored 064 (payment exceptions); it is admitted by name.
@@ -418,7 +420,7 @@ describe('PAY-2D-0 · 6. the fail-closed boundaries this slice must not have mov
     expect(migs).toContain('065_commercial_offers.sql')
     expect(migs.filter(f => /^06[3-9]|^0[7-9]\d|^[1-9]\d\d/.test(f)
       && f !== '063_payment_state_machine.sql' && f !== '064_payment_exceptions.sql'
-      && f !== '065_commercial_offers.sql' && f !== '067_commercial_price_audit.sql' && f !== '068_prospect_requests.sql' && f !== '069_certificate_eligibility.sql' && f !== '073_shared_counter_privileges.sql'),
+      && f !== '065_commercial_offers.sql' && f !== '067_commercial_price_audit.sql' && f !== '068_prospect_requests.sql' && f !== '069_certificate_eligibility.sql' && f !== '070_lesson_opens.sql' && f !== '072_admin_support.sql' && f !== '073_shared_counter_privileges.sql'),
       'a migration was added').toEqual([])
     // 062's byte identity, as released.
     const { createHash } = require('crypto') as typeof import('crypto')

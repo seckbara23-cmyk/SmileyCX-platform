@@ -159,15 +159,15 @@ describe('XP-PERF-01 · dashboard: one wait after the identity check', () => {
   // batch carries the learner's attempts WITH their scores and every course's
   // final exam (service role) for the certificate rule (CER-06), plus the
   // learner's module quizzes for the progress and resume rules (S2-10 / S2-17). All in the same round trip: both modes wait twice.
-  it.each([true, false])('pilot=%s: two sequential round trips and ten calls, whatever the number of courses', async (pilot) => {
+  it.each([true, false])('pilot=%s: two sequential round trips and eleven calls, whatever the number of courses', async (pilot) => {
     state.pilot = pilot
     seedDashboard()
     const r = await html()
     expect(r.waits).toBe(2)
     expect(r.calls[0]).toBe('session:auth.getUser')
-    expect(r.calls).toHaveLength(10)
+    expect(r.calls).toHaveLength(11)
     expect(r.calls).toContain('admin:entitlements')
-    for (const t of ['lesson_progress', 'quizzes', 'quiz_attempts']) {
+    for (const t of ['lesson_progress', 'quizzes', 'quiz_attempts', 'lesson_opens']) {
       expect(r.calls.filter(c => c === `session:${t}`), t).toHaveLength(1)
     }
     expect(r.calls.filter(c => c === 'admin:quizzes')).toHaveLength(1)
@@ -238,6 +238,34 @@ describe('XP-PERF-01 · dashboard: one wait after the identity check', () => {
     const { html: page } = await html()
     expect(page).toContain('href="/learn/a/m1/l1"')
     expect(page).toContain('Commencer')
+  })
+
+  it('S2-17: « Continuer » opens the lesson last left, on any device', async () => {
+    seedDashboard()
+    state.tables.lesson_progress = [{ user_id: 'u1', lesson_id: 'l1', is_completed: true }]
+    state.tables.lesson_opens = [
+      { user_id: 'u1', course_id: 'cA', lesson_id: 'l2', last_opened_at: '2026-11-18T08:00:00Z', last_position_seconds: 5 },
+      { user_id: 'u1', course_id: 'cA', lesson_id: 'l3', last_opened_at: '2026-11-19T08:00:00Z', last_position_seconds: 62 },
+      { user_id: 'u1', course_id: 'cB', lesson_id: 'l4', last_opened_at: '2026-11-20T08:00:00Z', last_position_seconds: 9 },
+      { user_id: 'u2', course_id: 'cA', lesson_id: 'l1', last_opened_at: '2026-11-20T09:00:00Z', last_position_seconds: 9 },
+    ]
+    const { html: page } = await html()
+    const cardA = page.slice(page.indexOf('Formation A'), page.indexOf('Formation B'))
+    expect(cardA).toContain('href="/learn/a/m2/l3"')
+    expect(cardA).toContain('1 / 3 leçons terminées')
+  })
+
+  it('S2-17: without migration 070, or when openings cannot be read, the page is byte for byte the ordered one', async () => {
+    seedDashboard()
+    const { html: before } = await html()
+    for (const code of ['PGRST205', '42P01', '57014']) {
+      seedDashboard()
+      state.errors = { lesson_opens: { code } }
+      const r = await html()
+      expect(r.html, code).toBe(before)
+      expect(r.waits, code).toBe(2)
+    }
+    expect(before).toContain('href="/learn/a/m2/l3"')
   })
 
   it('an anonymous caller is sent to sign in after a single round trip', async () => {
