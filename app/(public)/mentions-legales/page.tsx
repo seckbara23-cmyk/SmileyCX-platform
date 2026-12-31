@@ -8,7 +8,7 @@ export const metadata: Metadata = {
   alternates: { canonical: '/mentions-legales' },
 }
 
-/** Legal notice, version 1.0 (XP-LAUNCH-FINAL-11). */
+/** Legal notice (XP-LAUNCH-FINAL-11), at the version of its text. */
 export default function LegalNoticePage() {
   return <LegalDocumentView doc={LEGAL_NOTICE} href="/mentions-legales" />
 }

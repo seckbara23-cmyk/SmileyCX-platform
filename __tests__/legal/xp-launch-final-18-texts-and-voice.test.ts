@@ -69,23 +69,43 @@ describe('voice practice: no text promises it as a present feature', () => {
   })
 })
 
-describe('identity: XP CLIENT SUARL is the entity, XP Client Consulting its brand (XP-LAUNCH-FINAL-19)', () => {
+describe('identity: XP CLIENT SUARL is the entity, XP Client Academy its brand (CAT-06)', () => {
   it('the CGU and the legal notice name the entity with its registration and the brand as commercial name', async () => {
     const { LEGAL_NOTICE } = await import('@/lib/legal/documents')
     for (const s of [section(CGU, 'article-1'), section(LEGAL_NOTICE, 'editeur')]) {
       expect(s).toContain('XP CLIENT')
       expect(s).toContain('SUARL')
       expect(s).toContain('SN.DKR.2026.B.38780')
-      expect(s).toContain('Nom commercial : XP Client Consulting')
-      expect(s).not.toContain('Nom commercial : XP Client Academy')
+      expect(s).toContain('Nom commercial : XP Client Academy')
     }
   })
 
-  // CX-RAPID-09 (CER-02, client UAT): certificates name « XP Client Academy »
-  // as issuer. The footer and metadata keep the commercial brand.
+  it('CGU 1.3 and legal notice 1.1 carry the change; the notice keeps the company\'s other names protected', async () => {
+    const { LEGAL_NOTICE } = await import('@/lib/legal/documents')
+    const { LEGAL_NOTICE_VERSION, TERMS_VERSION } = await import('@/lib/legal/versions')
+    expect(TERMS_VERSION).toBe('1.3')
+    expect(LEGAL_NOTICE_VERSION).toBe('1.1')
+    expect(section(LEGAL_NOTICE, 'propriete-intellectuelle')).toContain(
+      'le nom XP Client Academy et les autres noms et logos de la société appartiennent à XP CLIENT')
+  })
+
+  it('no other commercial name is left in what visitors, learners and buyers read', async () => {
+    const { LEGAL_NOTICE } = await import('@/lib/legal/documents')
+    const { sellerLine } = await import('@/lib/email/templates/payment-confirmation')
+    const { welcomeEmailHtml, welcomeEmailText } = await import('@/lib/email/templates/welcome')
+    const { enrollmentEmailHtml, enrollmentEmailText } = await import('@/lib/email/templates/enrollment')
+    const who = { fullName: 'Awa Diallo', loginUrl: 'https://example.com', courseTitle: 'T', courseUrl: 'https://example.com' }
+    const mails = [welcomeEmailHtml(who), welcomeEmailText(who), enrollmentEmailHtml(who), enrollmentEmailText(who)]
+    for (const text of [legalTextPlain(CGU), legalTextPlain(CGV), legalTextPlain(PRIVACY), legalTextPlain(LEGAL_NOTICE), sellerLine(), ...mails]) {
+      expect(text).not.toMatch(/XP Client Consulting/i)
+    }
+    for (const mail of mails) expect(mail.replace(/XP Client Academy/g, '')).not.toContain('XP Client')
+    expect(sellerLine()).toMatch(/^Vendeur : XP CLIENT SUARL \(XP Client Academy\), /)
+  })
+
   it('the footer shows the brand beside the entity; certificates name XP Client Academy as issuer', async () => {
     const brand = await import('@/lib/brand')
-    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Consulting')
+    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Academy')
     expect(brand.BRAND_LEGAL_ENTITY).toBe('XP CLIENT SUARL')
     expect(brand.CERTIFICATE_ISSUER_NAME).toBe('XP Client Academy')
     expect(read('components/layout/Footer.tsx')).toContain('© {year} {BRAND_LEGAL_NAME} — {BRAND_LEGAL_ENTITY}.')

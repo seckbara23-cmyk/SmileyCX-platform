@@ -40,16 +40,15 @@ export const PUBLIC_SITE_URL: string =
 export const BRAND_NAME = 'XP Client Academy'
 
 /**
- * Commercial brand of XP CLIENT SUARL — metadata authorship and the footer
- * (confirmed by the owner, XP-LAUNCH-FINAL-19). NOT the certificate issuer: see
- * CERTIFICATE_ISSUER_NAME.
+ * CAT-06 — commercial name (« nom commercial ») of XP CLIENT SUARL: the footer,
+ * metadata authorship, the legal texts and the receipt. It is the product name:
+ * the academy trades under one brand everywhere.
  */
-export const BRAND_LEGAL_NAME = 'XP Client Consulting'
+export const BRAND_LEGAL_NAME = BRAND_NAME
 
 /**
  * CX-RAPID-09 (CER-02) — the organisation named on certificates, on screen, in
- * the PDF and on the verification page. The client's UAT: « XP Client
- * Academy », not « XP Client Consulting ».
+ * the PDF and on the verification page.
  */
 export const CERTIFICATE_ISSUER_NAME = BRAND_NAME
 
@@ -107,7 +106,7 @@ export const CONTACT_LOCATION = 'Dakar, Sénégal'
  */
 export const SELLER_IDENTITY = {
   legalName: 'XP CLIENT SUARL',
-  tradeName: 'XP Client Consulting',
+  tradeName: BRAND_LEGAL_NAME,
   address:   'Ngor Cité SOCABEG, villa n° 16, Dakar (Sénégal)',
   rccm:      'SN.DKR.2026.B.38780',
   ninea:     '013427788',

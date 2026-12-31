@@ -26,4 +26,4 @@ Builds on the commercial offers (packs, six-month access). Merge after them.
 
 These sentences differ from the source documents and need XP CLIENT's confirmation before publication.
 
-**Identity (XP-LAUNCH-FINAL-19, confirmed by the owner):** the registered entity is XP CLIENT SUARL, the publisher, seller and copyright holder named in every text; XP Client Consulting is its commercial brand, named as such in the CGU and the legal notice, shown in the footer beside the entity, and kept as the issuer on certificates; XP Client Academy is the platform's name.
+**Identity (CAT-06, decided by the owner):** the registered entity is XP CLIENT SUARL, the publisher, seller and copyright holder named in every text. XP Client Academy is its commercial name and the platform's name: in the CGU (1.3) and the legal notice (1.1), in the footer beside the entity, on receipts and on certificates.
