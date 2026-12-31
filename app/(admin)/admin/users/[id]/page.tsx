@@ -8,7 +8,7 @@ import {
   ExternalLink,
 } from 'lucide-react'
 import { notFound } from 'next/navigation'
-import { deleteUser } from './actions'
+import { deleteUser, eraseUserVoiceData } from './actions'
 import CustomerSupportPanels from './CustomerSupportPanels'
 import type { Metadata } from 'next'
 import { PUBLIC_SITE_URL } from '@/lib/brand'
@@ -82,14 +82,24 @@ const SITE_URL = PUBLIC_SITE_URL
 const DELETE_REFUSED: Record<string, string> = {
   has_payment: 'Compte non supprimé : cette personne a un paiement confirmé, remboursé ou en cours. Le supprimer effacerait ses accès, ses certificats et la preuve des conditions acceptées, et le paiement ne porterait plus son nom.',
   unreadable:  'Compte non supprimé : ses paiements n’ont pas pu être vérifiés. Réessayez.',
+  voice_pending: 'Compte non supprimé : la suppression de ses conversations chez le prestataire vocal n’a pu être ni effectuée ni enregistrée. Le compte est conservé. Réessayez.',
+  voice_erase: 'Données vocales : la suppression n’a pas pu être menée à son terme. Réessayez.',
+}
+
+/** What an erasure of voice data did, by the code the action comes back with. */
+const VOICE_ERASED: Record<string, string> = {
+  supprimees: 'Les données vocales sont supprimées, sur la plateforme et chez le prestataire vocal.',
+  en_attente: 'Les données vocales sont supprimées de la plateforme. Chez le prestataire vocal, la suppression d’une partie des conversations reste à faire : elles sont en file d’attente.',
 }
 
 export default async function AdminUserDetailPage({ params: paramsPromise, searchParams }: {
   params: Promise<{ id: string }>
-  searchParams?: Promise<{ refus?: string }>
+  searchParams?: Promise<{ refus?: string; voix?: string }>
 }) {
   const params = await paramsPromise
-  const refused = DELETE_REFUSED[(await searchParams)?.refus ?? '']
+  const query = await searchParams
+  const refused = DELETE_REFUSED[query?.refus ?? '']
+  const voiceErased = VOICE_ERASED[query?.voix ?? '']
 
   await requirePlatformAdmin()
   const supabase = createAdminClient()
@@ -278,6 +288,7 @@ export default async function AdminUserDetailPage({ params: paramsPromise, searc
       </Link>
 
       {refused && <p role="alert" className="rounded-2xl border border-red-200 bg-red-50 px-5 py-3 text-sm text-red-800">{refused}</p>}
+      {voiceErased && <p role="status" className="rounded-2xl border border-gray-200 bg-white px-5 py-3 text-sm text-gray-700">{voiceErased}</p>}
 
       {/* ── Profile header ───────────────────────────────────────────── */}
       <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-5 sm:p-6">
@@ -559,6 +570,17 @@ export default async function AdminUserDetailPage({ params: paramsPromise, searc
           className="px-4 py-2 rounded-xl bg-red-600 text-white text-sm font-semibold hover:bg-red-700 transition-colors"
         >
           Supprimer cet utilisateur
+        </ConfirmedAction>
+        <p className="text-xs text-gray-400 mt-6 mb-4">
+          Sur demande de la personne, supprimer seulement ses données vocales : transcriptions, retours et conversations
+          chez le prestataire. Son compte, sa progression et le nombre d’essais déjà utilisés sont conservés.
+        </p>
+        <ConfirmedAction
+          action={eraseUserVoiceData} name="userId" value={userRaw.id}
+          question="Supprimer définitivement les données vocales de cette personne ? Son compte et sa progression sont conservés."
+          className="px-4 py-2 rounded-xl border border-red-200 text-red-700 text-sm font-semibold hover:bg-red-50 transition-colors"
+        >
+          Supprimer les données vocales
         </ConfirmedAction>
       </div>
 
