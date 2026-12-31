@@ -172,6 +172,23 @@ describe('the button', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('a changé entre-temps')
     expect((screen.getByLabelText(/Motif/) as HTMLInputElement).value).toBe('Accord écrit')
   })
+  it('opens a window naming the learner and the course, and closes without saving', () => {
+    render(<EntitlementControls entitlementId="e-1" status="ACTIVE" expiresAt={END} label="Awa Test · Accueil client" />)
+    const open = screen.getByRole('button', { name: 'Prolonger' })
+    for (const leave of [
+      () => fireEvent.keyDown(document, { key: 'Escape' }),
+      () => fireEvent.click(screen.getByRole('button', { name: 'Annuler' })),
+    ]) {
+      open.focus()
+      fireEvent.click(open)
+      expect(screen.getByRole('dialog')).toHaveTextContent('Awa Test · Accueil client')
+      expect(screen.getByLabelText('Nouvelle date de fin')).toHaveFocus()
+      leave()
+      expect(screen.queryByRole('dialog')).toBeNull()
+      expect(open).toHaveFocus()
+    }
+    expect(db.writes).toHaveLength(0)
+  })
   it.each([['ACTIVE', null], ['PENDING', END], ['REVOKED', END], ['EXPIRED', END]])('is absent for %s with end %s', (status, end) => {
     render(<EntitlementControls entitlementId="e-1" status={status} expiresAt={end} />)
     expect(screen.queryByRole('button', { name: /Prolonger/ })).toBeNull()

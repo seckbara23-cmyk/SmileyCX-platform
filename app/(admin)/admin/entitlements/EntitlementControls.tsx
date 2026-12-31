@@ -1,5 +1,5 @@
 'use client'
-import { useState, useTransition } from 'react'
+import { useEffect, useRef, useState, useTransition } from 'react'
 import { Pause, Play, Ban, RefreshCw, CalendarPlus } from 'lucide-react'
 import {
   extendEntitlement,
@@ -23,10 +23,13 @@ export function EntitlementControls({
   entitlementId,
   status,
   expiresAt,
+  label,
 }: {
   entitlementId: string
   status: string
   expiresAt: string | null
+  /** Learner and course, repeated in the window that covers the list. */
+  label?: string
 }) {
   const [pending, startTransition] = useTransition()
   const [error, setError] = useState('')
@@ -77,8 +80,8 @@ export function EntitlementControls({
           <button
             type="button"
             disabled={pending}
-            aria-expanded={extending}
-            onClick={() => { setError(''); setExtending(v => !v) }}
+            aria-haspopup="dialog"
+            onClick={() => { setError(''); setExtending(true) }}
             className="inline-flex items-center gap-1 px-2 py-1 text-[11px] font-semibold rounded-md bg-blue-50 text-blue-700 hover:bg-blue-100 disabled:opacity-50"
           >
             <CalendarPlus className="w-3 h-3" /> Prolonger
@@ -104,9 +107,11 @@ export function EntitlementControls({
       </div>
       {extending && expiresAt && (
         <ExtendForm
-          key={expiresAt}
           expiresAt={expiresAt}
+          label={label}
           pending={pending}
+          error={error}
+          onClose={() => { setError(''); setExtending(false) }}
           onSubmit={(day, reason) => run(async () => {
             const r = await extendEntitlement(entitlementId, day, reason)
             if (r.ok) setExtending(false)
@@ -114,45 +119,78 @@ export function EntitlementControls({
           })}
         />
       )}
-      {error && <span role="alert" className="text-[10px] text-red-600 max-w-[220px] text-right">{error}</span>}
+      {error && !extending && <span role="alert" className="text-[10px] text-red-600 max-w-[220px] text-right">{error}</span>}
     </div>
   )
 }
 
 const DAY_MS = 86_400_000
 
-/** ADM-04 — a later end date for the same access. Proposes 30 more days. */
-function ExtendForm({ expiresAt, pending, onSubmit }: {
+/**
+ * ADM-04 — a later end date for the same access. Proposes 30 more days.
+ *
+ * A window over the page, not a panel in the row: the list scrolls sideways on
+ * a laptop, and a panel in its last column opened half outside the screen.
+ */
+function ExtendForm({ expiresAt, label, pending, error, onClose, onSubmit }: {
   expiresAt: string
+  label?: string
   pending: boolean
+  error: string
+  onClose: () => void
   onSubmit: (_day: string, _reason: string) => void
 }) {
   const [from] = useState(() => Math.max(Date.now(), new Date(expiresAt).getTime()))
   const [day, setDay] = useState(() => new Date(from + 30 * DAY_MS).toISOString().slice(0, 10))
   const [reason, setReason] = useState('')
-  const field = 'w-full px-2 py-1 text-[11px] rounded-md border border-black/[0.12] bg-white'
+  const first = useRef<HTMLInputElement>(null)
+  const close = useRef(onClose)
+  useEffect(() => { close.current = onClose })
+
+  useEffect(() => {
+    const opener = document.activeElement as HTMLElement | null
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current() }
+    first.current?.focus()
+    document.addEventListener('keydown', onKey)
+    return () => { document.removeEventListener('keydown', onKey); opener?.focus() }
+  }, [])
+
+  const field = 'mt-1 w-full px-3 py-2 text-sm font-normal text-dark rounded-md border border-black/[0.12] bg-white'
 
   return (
-    <form
-      className="w-56 p-2.5 rounded-cx bg-light border border-black/[0.08] flex flex-col gap-1.5 text-left"
-      onSubmit={e => { e.preventDefault(); onSubmit(day, reason) }}
-    >
-      <label className="text-[10px] font-semibold text-cx-gray">
-        Nouvelle date de fin
-        <input
-          type="date" required value={day} onChange={e => setDay(e.target.value)} className={field}
-          min={new Date(new Date(expiresAt).getTime() + DAY_MS).toISOString().slice(0, 10)}
-        />
-      </label>
-      <label className="text-[10px] font-semibold text-cx-gray">
-        Motif (conservé dans le journal)
-        <input type="text" required minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} className={field} />
-      </label>
-      <p className="text-[10px] text-cx-gray">30 jours de plus sont proposés. La progression et la commande ne changent pas.</p>
-      <button type="submit" disabled={pending} className="px-2 py-1 text-[11px] font-semibold rounded-md bg-dark text-white disabled:opacity-50">
-        {pending ? 'Enregistrement…' : 'Prolonger cet accès'}
-      </button>
-    </form>
+    <div role="dialog" aria-modal="true" aria-label="Prolonger un accès" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
+      <form
+        className="w-full max-w-sm p-5 rounded-cx bg-white shadow-xl flex flex-col gap-3 text-left whitespace-normal"
+        onSubmit={e => { e.preventDefault(); onSubmit(day, reason) }}
+      >
+        <div>
+          <p className="text-base font-bold text-dark">Prolonger un accès</p>
+          {label && <p className="text-xs text-cx-gray break-words">{label}</p>}
+          <p className="text-xs text-cx-gray">Fin actuelle : {new Date(expiresAt).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}</p>
+        </div>
+        <label className="text-xs font-semibold text-cx-gray">
+          Nouvelle date de fin
+          <input
+            ref={first} type="date" required value={day} onChange={e => setDay(e.target.value)} className={field}
+            min={new Date(new Date(expiresAt).getTime() + DAY_MS).toISOString().slice(0, 10)}
+          />
+        </label>
+        <label className="text-xs font-semibold text-cx-gray">
+          Motif (conservé dans le journal)
+          <input type="text" required minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} className={field} />
+        </label>
+        <p className="text-xs text-cx-gray">30 jours de plus sont proposés. La progression et la commande ne changent pas.</p>
+        {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="px-3 py-2 text-xs font-semibold rounded-md bg-light text-cx-gray hover:text-dark">
+            Annuler
+          </button>
+          <button type="submit" disabled={pending} className="px-3 py-2 text-xs font-semibold rounded-md bg-dark text-white disabled:opacity-50">
+            {pending ? 'Enregistrement…' : 'Prolonger cet accès'}
+          </button>
+        </div>
+      </form>
+    </div>
   )
 }
 
