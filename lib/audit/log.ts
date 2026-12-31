@@ -99,6 +99,21 @@ export type AuditEventType =
   // An administrator's override is audited by migration 069 in the database.
   | 'certificate.issued'
   | 'certificate.issuance_refused'
+  // Company orders. Migration 071 records every step in enterprise_license_events,
+  // and writes `payment_recorded` / `payment_reversed` here in the same transaction
+  // as the change; the application writes the refusals and the other steps.
+  | 'enterprise.order_created'
+  | 'enterprise.order_cancelled'
+  | 'enterprise.billing_updated'
+  | 'enterprise.payment_recorded'
+  | 'enterprise.payment_record_refused'
+  | 'enterprise.payment_reversed'
+  | 'enterprise.payment_reversal_refused'
+  | 'enterprise.import_previewed'
+  | 'enterprise.import_committed'
+  | 'enterprise.license_transferred'
+  | 'enterprise.license_transfer_refused'
+  | 'enterprise.licenses_expired'
   // QUI-14 — extra final-exam tries. Migration 072 writes the success in the
   // same transaction as the grant; the application writes refusals only.
   | 'assessment.attempts_granted'

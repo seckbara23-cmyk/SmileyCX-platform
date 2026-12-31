@@ -143,10 +143,12 @@ describe('F-1 — client-side self-registration is impossible', () => {
       .map(f => f.path.replace(ROOT, '').replace(/\\/g, '/').replace(/\\/g, '/'))
       .sort()
 
-    // Exactly two, both known and both server actions.
-    expect(offenders).toHaveLength(2)
+    // Exactly three, all known: two server actions, and the server-only library
+    // of the company orders, which only the administrator's actions call.
+    expect(offenders).toHaveLength(3)
     expect(offenders.join('\n')).toContain('/admin/users/new/actions.ts')
     expect(offenders.join('\n')).toContain('/app/actions/auth.ts')
+    expect(offenders.join('\n')).toContain('/lib/enterprise/server.ts')
 
     for (const rel of ['app/(admin)/admin/users/new/actions.ts', 'app/actions/auth.ts']) {
       const src = raw(rel)
@@ -154,6 +156,17 @@ describe('F-1 — client-side self-registration is impossible', () => {
       expect(src, `${rel} must rate limit`).toMatch(/rateLimitDb\(/)
       expect(src, `${rel} must audit`).toMatch(/logAuditEvent\(/)
     }
+
+    // The company path: reached only through actions that authorize, limit and audit.
+    expect(raw('lib/enterprise/server.ts')).toMatch(/^import 'server-only'/m)
+    const callers = appSources().filter(f => /ensureAccount\(/.test(f.text)).map(f => f.path.replace(/\\/g, '/').split('/').slice(-3).join('/')).sort()
+    expect(callers.map(c => c.replace(/^.*?(app|lib)\//, '$1/'))).toEqual(['app/actions/enterprise.ts', 'lib/enterprise/server.ts'])
+    const company = raw('app/actions/enterprise.ts')
+    expect(company).toMatch(/^'use server'/m)
+    expect(company).toMatch(/requirePlatformAdmin\(\)/)
+    expect(company).toMatch(/logAuditEvent\(/)
+    expect(company).toMatch(/rateLimitDb\(`enterprise-import:/)
+    expect(company).toMatch(/rateLimitDb\(`enterprise-transfer:/)
   })
 
   it('public registration is validated, rate limited, audited and CAPTCHA-seamed', () => {
