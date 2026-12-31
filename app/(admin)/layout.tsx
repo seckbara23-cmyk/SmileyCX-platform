@@ -6,7 +6,7 @@ import MobileMenu from '@/components/admin/MobileMenu'
 import {
   LayoutDashboard, BookOpen, Users, CreditCard, Award,
   FileQuestion, LogOut, ExternalLink, Layers, TrendingUp, GraduationCap, MessageSquare, Dumbbell, Library, Mic,
-  KeyRound, Building2, Inbox } from 'lucide-react'
+  KeyRound, Building2, Inbox, Briefcase } from 'lucide-react'
 
 const ADMIN_NAV = [
   { href: '/admin',                label: 'Tableau de bord', icon: LayoutDashboard },
@@ -26,6 +26,8 @@ const ADMIN_NAV = [
   // so the reading order matches the authority order — access is granted per
   // learner per course, and the company is context for that grant.
   { href: '/admin/organizations',  label: 'Organisations',   icon: Building2 },
+  // Company orders, their licences and the import of employees (migration 071).
+  { href: '/admin/enterprise',     label: 'Commandes entreprise', icon: Briefcase },
   { href: '/admin/enrollments',    label: 'Inscriptions',    icon: Award },
   { href: '/admin/certificates',   label: 'Certificats',     icon: GraduationCap },
   { href: '/admin/feedback',       label: 'Retours pilote',  icon: MessageSquare },
