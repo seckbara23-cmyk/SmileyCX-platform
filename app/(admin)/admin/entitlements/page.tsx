@@ -178,7 +178,10 @@ export default async function EntitlementsAdminPage({ searchParams }: { searchPa
                           )}
                         </td>
                         <td className="px-3 py-2.5">
-                          <EntitlementControls entitlementId={e.id} status={e.status} />
+                          <EntitlementControls
+                            entitlementId={e.id} status={e.status} expiresAt={e.expires_at}
+                            label={`${learnerLabel(e.user_id)} · ${byCourse.get(e.course_id)?.title ?? 'formation'}`}
+                          />
                         </td>
                       </tr>
                     )

@@ -38,6 +38,8 @@ export type AuditEventType =
   | 'entitlement.reinstated'
   | 'entitlement.revoked'
   | 'entitlement.cancelled'
+  // ADM-04: a later end date on a live access. Metadata carries both dates.
+  | 'entitlement.extended'
   // The whole payment list, with names and addresses, left as a file.
   | 'payments.exported'
   | 'entitlement.expired'

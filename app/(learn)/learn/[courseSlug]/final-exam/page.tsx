@@ -154,11 +154,12 @@ export default function FinalExamPage() {
           setAlreadyPassed(true)
         } else if ((attempts ?? []).length >= FINAL_EXAM_MAX_ATTEMPTS) {
           // QUI-14: the announced tries are spent. Ask whether more were granted,
-          // without waiting; the page is unchanged when none were, or when the
-          // server cannot say. The server decides again on submission.
+          // without waiting. None left: say so now, instead of letting the
+          // learner answer an exam that would be refused. When the server cannot
+          // say, the page is unchanged and the submission decides.
           finalExamAllowance(fq.id as string).then(a => {
-            if (!a || a.allowed <= FINAL_EXAM_MAX_ATTEMPTS) return
-            setGrantedTries(a.allowed - FINAL_EXAM_MAX_ATTEMPTS)
+            if (!a) return
+            setGrantedTries(Math.max(0, a.allowed - FINAL_EXAM_MAX_ATTEMPTS))
             // A submission already answered knows better than this read.
             setAttemptsRemaining(prev => prev ?? a.remaining)
           }).catch(() => {})
@@ -191,6 +192,8 @@ export default function FinalExamPage() {
   const quizPassed     = submissionResult?.passed      ?? false
   const isPassed       = quizPassed || alreadyPassed
   const allAnswered    = questions.every(q => isQuestionAnswered(q, answers))
+  // Known from the server only, and never over a result being read.
+  const noTriesLeft    = attemptsRemaining === 0 && !isPassed && !submitted
 
   async function handleSubmit() {
     if (submitting || !quiz) return
@@ -247,7 +250,7 @@ export default function FinalExamPage() {
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-2xl mx-auto px-4 py-7">
 
-          {attemptsRemaining !== null && !isPassed && (
+          {attemptsRemaining !== null && !isPassed && !noTriesLeft && (
             <p className="mb-4 text-xs text-amber-200/80">
               {attemptsRemaining > 0
                 ? `Il vous reste ${attemptsRemaining} tentative${attemptsRemaining > 1 ? 's' : ''}.`
@@ -288,7 +291,21 @@ export default function FinalExamPage() {
                 </div>
               </div>
 
-              {!submitted && (
+              {noTriesLeft && (
+                <div role="status" className="p-5 rounded-xl bg-amber-500/5 border border-amber-500/20 text-sm text-white/80">
+                  <p className="font-semibold text-amber-300">
+                    Vous avez utilisé vos {FINAL_EXAM_MAX_ATTEMPTS + grantedTries} tentatives pour cet examen.
+                  </p>
+                  <p className="mt-2">
+                    Vos résultats et votre progression sont conservés. Pour demander un essai supplémentaire, écrivez-nous.
+                  </p>
+                  <Link href="/contact" className="inline-flex mt-4 px-5 py-2.5 rounded-lg bg-white/10 text-white font-semibold hover:bg-white/15 transition-colors">
+                    Nous contacter
+                  </Link>
+                </div>
+              )}
+
+              {!submitted && !noTriesLeft && (
                 <div className="mb-8 p-4 rounded-xl bg-amber-500/5 border border-amber-500/20 text-sm text-white/70">
                   <p className="font-semibold text-amber-300/90 mb-2">Instructions</p>
                   <ul className="space-y-1.5">
@@ -300,7 +317,7 @@ export default function FinalExamPage() {
                 </div>
               )}
 
-              <div className="flex flex-col gap-6">
+              {!noTriesLeft && <div className="flex flex-col gap-6">
                 {orderQuestions(questions, true, shuffleSeed).map((q, qi) => {
                   const qType = q.question_type
 
@@ -473,9 +490,9 @@ export default function FinalExamPage() {
                     </div>
                   )
                 })}
-              </div>
+              </div>}
 
-              {!submitted ? (
+              {noTriesLeft ? null : !submitted ? (
                 <div className="mt-8 flex flex-col gap-3">
                   {submitError && <p className="text-sm text-red-400">{submitError}</p>}
                   <button onClick={handleSubmit} disabled={submitting || !allAnswered}
