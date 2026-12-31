@@ -237,6 +237,13 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
         <p className="text-[11px] text-cx-gray mb-3">
           Chaque accès dure 6 mois à partir de son attribution. Une licence peut changer de titulaire seulement si sa formation n’a jamais été ouverte ; la date de fin ne change pas.
         </p>
+        {seats.some(s => s.status === 'assigned') && (
+          <p className="text-xs text-cx-gray mb-3">
+            {/* A file, not a page: a plain link, never prefetched. */}
+            <a href={`/admin/enterprise/${id}/export`} className="text-primary font-semibold hover:underline">Télécharger le suivi des collaborateurs</a>
+            {' '}: avancement et certificats, à transmettre uniquement au responsable désigné par l’entreprise (CGV, article 10.4).
+          </p>
+        )}
         <div className="overflow-x-auto">
           <table className="w-full text-xs">
             <Head cells={[['Formation', 'left'], ['N°', 'left'], ['Statut', 'left'], ['Titulaire', 'left'], ['Accès', 'left'], ['Ouverture', 'left'], ['Action', 'right']]} />

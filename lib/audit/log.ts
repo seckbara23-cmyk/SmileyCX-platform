@@ -114,6 +114,7 @@ export type AuditEventType =
   | 'enterprise.license_transferred'
   | 'enterprise.license_transfer_refused'
   | 'enterprise.licenses_expired'
+  | 'enterprise.followup_exported'
   // QUI-14 — extra final-exam tries. Migration 072 writes the success in the
   // same transaction as the grant; the application writes refusals only.
   | 'assessment.attempts_granted'
