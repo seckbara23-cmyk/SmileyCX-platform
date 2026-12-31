@@ -25,7 +25,9 @@ import { createLogger } from '@/lib/logger'
 import { AI_COACH_ENABLED, VOICE_CLOSED_MESSAGE } from '@/lib/ai/flags'
 import { voiceGateForCaller } from '@/lib/voice/access'
 import { personaBySlug, publicPersona, type PublicVoicePersona, type VoicePersona } from '@/lib/voice/personas'
-import { checkVoiceStart, startVoiceAttempt, voiceAttemptStatus, START_REFUSAL_FR } from '@/lib/voice/session-policy'
+import {
+  checkVoiceStart, releaseUnstartedVoiceAttempt, startVoiceAttempt, voiceAttemptStatus, START_REFUSAL_FR,
+} from '@/lib/voice/session-policy'
 import { personaSelfAssessment } from '@/lib/voice/self-assessment'
 import { requestSignedUrl, fetchConversationAnalysis, ConversationId } from '@/lib/voice/elevenlabs'
 import { buildVoiceFeedback, type VoiceFeedback } from '@/lib/voice/feedback'
@@ -481,7 +483,9 @@ export async function startVoiceSession(
     // XP-F2-READY-01: the session and its attempt are written together, under a
     // per-learner lock (migration 066): concurrent starts cannot pass the limit.
     const started = await startVoiceAttempt(admin, {
-      userId: user.id, scenarioId, since: check.since, limit: persona.attemptsPerLesson,
+      userId: user.id, scenarioId, since: check.since,
+      // VOC-07: the database counts the whole ledger, so the attempts given back are added to its limit.
+      limit: persona.attemptsPerLesson + check.unstarted,
     })
     if (!started.ok) {
       log.warn({ scenarioId, refusal: started.refusal }, 'startVoiceSession: attempt not started')
@@ -495,12 +499,55 @@ export async function startVoiceSession(
     return {
       sessionId: started.sessionId,
       signedUrl: signed.signedUrl,
-      attemptsRemaining: Math.max(0, persona.attemptsPerLesson - started.attemptsUsed),
+      attemptsRemaining: Math.max(0, persona.attemptsPerLesson + check.unstarted - started.attemptsUsed),
     }
   } catch (e) {
     log.error({ error: (e as Error).message }, 'startVoiceSession failed')
     // Nothing after the atomic start can throw, so an exception here recorded no attempt.
     return { error: START_REFUSAL_FR.unavailable, detail: devDetail('unhandled') }
+  }
+}
+
+// ── A conversation that never started (VOC-07) ────────────────────────────────
+
+const UnstartedSchema = z.object({ sessionId: Uuid })
+
+/**
+ * The screen's report that the conversation it was given a line for never
+ * started. The session is closed as abandoned and, within the bounds of
+ * `releaseUnstartedVoiceAttempt`, the attempt is given back. `counted` is what
+ * the learner is told; an `error` means the outcome is unknown.
+ */
+export async function reportVoiceNotStarted(
+  input: { sessionId: string }
+): Promise<{ counted?: boolean; attemptsRemaining?: number; error?: string }> {
+  if ((await voiceGateForCaller()) === 'closed') return { error: VOICE_CLOSED_MESSAGE }
+  const parsed = UnstartedSchema.safeParse(input)
+  if (!parsed.success) return { error: 'Données invalides.' }
+  const { sessionId } = parsed.data
+
+  try {
+    const session = await authorizeSession(sessionId)
+    if (!session?.user_id) return { error: 'Session introuvable.' }
+
+    const admin = createAdminClient()
+    const { data: scenario } = await admin
+      .from('ai_scenarios').select('slug, lesson_id').eq('id', session.scenario_id).maybeSingle()
+    const persona = personaBySlug(scenario?.slug as string | undefined)
+    const courseId = scenario?.lesson_id ? await courseIdForLesson(admin, scenario.lesson_id as string) : null
+    if (!persona || !courseId) return { error: 'Session introuvable.' }
+
+    const outcome = await releaseUnstartedVoiceAttempt(admin, { userId: session.user_id as string, sessionId, courseId })
+    if (!outcome) return { error: 'Service indisponible.' }
+    log.info({ sessionId, released: outcome.released }, 'reportVoiceNotStarted: session closed')
+
+    const status = await voiceAttemptStatus(admin, {
+      userId: session.user_id as string, scenarioId: outcome.scenarioId, courseId, attemptsPerLesson: persona.attemptsPerLesson,
+    })
+    return { counted: !outcome.released, ...(status ? { attemptsRemaining: status.remaining } : {}) }
+  } catch (e) {
+    log.error({ error: (e as Error).message }, 'reportVoiceNotStarted failed')
+    return { error: 'Service indisponible.' }
   }
 }
 
@@ -602,7 +649,9 @@ export async function completeAiSession(
       .update({
         status,
         completed_at:     new Date().toISOString(),
-        duration_seconds: durationSeconds ?? null,
+        // VOC-07: 0 means « the conversation never started » and is the server's to write
+        // (releaseUnstartedVoiceAttempt); from a browser it is an unknown duration.
+        duration_seconds: durationSeconds || null,
         ...(providerConversationId ? { provider_conversation_id: providerConversationId } : {}),
       })
       .eq('id', sessionId)

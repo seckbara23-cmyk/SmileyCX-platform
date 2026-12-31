@@ -2,7 +2,10 @@ import 'server-only'
 import type { createAdminClient } from '@/lib/supabase/admin'
 import { isEntitlementAccessible, type EntitlementLike } from '@/lib/entitlements'
 import { VOICE_CONSENT_VERSION } from './consent-version'
-import { VOICE_ATTEMPTS_EXHAUSTED_FR, VOICE_MAX_CONVERSATION_SECONDS } from './limits'
+import {
+  VOICE_ATTEMPTS_EXHAUSTED_FR, VOICE_MAX_CONVERSATION_SECONDS, VOICE_UNAVAILABLE_FR,
+  VOICE_UNSTARTED_MAX, VOICE_UNSTARTED_REPORT_SECONDS,
+} from './limits'
 
 /**
  * XP-F2-01/02 — what must hold before a learner's voice session may start.
@@ -78,11 +81,11 @@ export const START_REFUSAL_FR: Record<StartRefusal, string> = {
   no_access_period:    'L’entraînement vocal est lié à une inscription active à ce cours. Contactez l’équipe XP CLIENT si vous pensez qu’il s’agit d’une erreur.',
   // CX-RAPID-09 (VOC-07): every path that answers this one stops before the attempt
   // is recorded, or inside the transaction that would record it, so it is never counted.
-  unavailable:         'L’entraînement vocal est momentanément indisponible. Aucun essai n’a été décompté. Réessayez dans quelques minutes.',
+  unavailable:         VOICE_UNAVAILABLE_FR,
 }
 
 export type StartCheck =
-  | { ok: true; attemptsUsed: number; attemptsRemaining: number; since: string }
+  | { ok: true; attemptsUsed: number; attemptsRemaining: number; since: string; unstarted: number }
   | { ok: false; refusal: StartRefusal }
 
 export async function hasVoiceConsent(db: Db, userId: string): Promise<boolean | null> {
@@ -152,6 +155,77 @@ export async function countVoiceAttempts(db: Db, userId: string, scenarioId: str
   return error ? null : (count ?? 0)
 }
 
+/**
+ * VOC-07 — attempts of this lesson whose conversation never started, at most
+ * `VOICE_UNSTARTED_MAX`. They stay in the append-only ledger and are subtracted
+ * from its count.
+ *
+ * The mark is a voice session « abandoned » after a duration of exactly 0, with
+ * no provider conversation. Only `releaseUnstartedVoiceAttempt` writes a 0:
+ * `completeAiSession` stores a 0 sent by a browser as « unknown » (null).
+ */
+export async function countUnstartedAttempts(db: Db, userId: string, scenarioId: string, since: string): Promise<number | null> {
+  const { count, error } = await db
+    .from('ai_sessions')
+    .select('id', { count: 'exact', head: true })
+    .eq('user_id', userId)
+    .eq('scenario_id', scenarioId)
+    .eq('mode', 'voice')
+    .eq('status', 'abandoned')
+    .eq('duration_seconds', 0)
+    .is('provider_conversation_id', null)
+    .gte('started_at', since)
+  return error ? null : Math.min(count ?? 0, VOICE_UNSTARTED_MAX)
+}
+
+/**
+ * VOC-07 — closes a voice session whose conversation never started, and gives
+ * the attempt back. Refused, so the attempt stays counted, when the session
+ * shows a conversation (a saved turn), when the report comes late, or when this
+ * lesson already had its share of given-back attempts. Returns null when the
+ * database cannot answer: nothing is claimed then.
+ *
+ * The caller has checked that the session belongs to the learner. One
+ * conditional update closes it, so a repeated report changes nothing.
+ */
+export async function releaseUnstartedVoiceAttempt(
+  db: Db,
+  input: { userId: string; sessionId: string; courseId: string; now?: Date },
+): Promise<{ released: boolean; scenarioId: string } | null> {
+  const now = input.now ?? new Date()
+  const { data: session, error } = await db
+    .from('ai_sessions')
+    .select('id, user_id, scenario_id, mode, status, started_at, duration_seconds, provider_conversation_id')
+    .eq('id', input.sessionId)
+    .eq('user_id', input.userId)
+    .maybeSingle()
+  if (error || !session || session.mode !== 'voice') return null
+  const scenarioId = session.scenario_id as string
+  if (session.status !== 'active') {
+    return { released: session.status === 'abandoned' && session.duration_seconds === 0 && !session.provider_conversation_id, scenarioId }
+  }
+
+  const { count: turns, error: turnsError } = await db
+    .from('ai_turns').select('id', { count: 'exact', head: true }).eq('session_id', input.sessionId)
+  const since = await accessPeriodStart(db, input.userId, input.courseId, now)
+  if (turnsError || since === null) return null
+  const already = since === 'none' ? VOICE_UNSTARTED_MAX : await countUnstartedAttempts(db, input.userId, scenarioId, since)
+  if (already === null) return null
+
+  const age = (now.getTime() - Date.parse(session.started_at as string)) / 1000
+  const released = (turns ?? 0) === 0 && age <= VOICE_UNSTARTED_REPORT_SECONDS && already < VOICE_UNSTARTED_MAX
+  const { data: closed, error: closeError } = await db
+    .from('ai_sessions')
+    .update({ status: 'abandoned', completed_at: now.toISOString(), duration_seconds: released ? 0 : null })
+    .eq('id', input.sessionId)
+    .eq('status', 'active')
+    .select('id')
+  if (closeError) return null
+  // Another request closed it first: it decided, not this one.
+  if (!closed || closed.length === 0) return { released: false, scenarioId }
+  return { released, scenarioId }
+}
+
 export type AttemptStart =
   | { ok: true; sessionId: string; attemptsUsed: number }
   | { ok: false; refusal: 'attempts_exhausted' | 'session_in_progress' | 'unavailable' }
@@ -198,11 +272,11 @@ export async function checkVoiceStart(
   if (!attempts) return { ok: false, refusal: 'unavailable' }
   if (attempts.state !== 'available') return { ok: false, refusal: attempts.state }
 
-  return { ok: true, attemptsUsed: attempts.used, attemptsRemaining: attempts.remaining, since: attempts.since }
+  return { ok: true, attemptsUsed: attempts.used, attemptsRemaining: attempts.remaining, since: attempts.since, unstarted: attempts.unstarted }
 }
 
 export type AttemptStatus =
-  | { state: 'available'; used: number; remaining: number; limit: number; since: string }
+  | { state: 'available'; used: number; remaining: number; limit: number; since: string; unstarted: number }
   | { state: 'attempts_exhausted'; used: number; remaining: 0; limit: number; since: string }
   | { state: 'no_access_period'; used: 0; remaining: 0; limit: number }
 
@@ -212,7 +286,9 @@ export type AttemptStatus =
  * When an attempt is consumed: when the server has the signed URL and records
  * the session with its attempt (`voice_start_attempt`), before the browser
  * connects. A refusal, a denied microphone or a provider error before that
- * point consumes nothing. Null when the database cannot answer.
+ * point consumes nothing, and an attempt whose conversation never started is
+ * given back (VOC-07, `releaseUnstartedVoiceAttempt`). Null when the database
+ * cannot answer.
  */
 export async function voiceAttemptStatus(
   db: Db,
@@ -222,8 +298,10 @@ export async function voiceAttemptStatus(
   const since = await accessPeriodStart(db, input.userId, input.courseId, input.now ?? new Date())
   if (since === null) return null
   if (since === 'none') return { state: 'no_access_period', used: 0, remaining: 0, limit }
-  const used = await countVoiceAttempts(db, input.userId, input.scenarioId, since)
-  if (used === null) return null
+  const recorded = await countVoiceAttempts(db, input.userId, input.scenarioId, since)
+  const unstarted = await countUnstartedAttempts(db, input.userId, input.scenarioId, since)
+  if (recorded === null || unstarted === null) return null
+  const used = Math.max(0, recorded - unstarted)
   if (used >= limit) return { state: 'attempts_exhausted', used, remaining: 0, limit, since }
-  return { state: 'available', used, remaining: limit - used, limit, since }
+  return { state: 'available', used, remaining: limit - used, limit, since, unstarted }
 }

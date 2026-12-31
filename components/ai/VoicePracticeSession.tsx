@@ -6,9 +6,11 @@ import {
   startVoiceSession,
   saveAiTurns,
   completeAiSession,
+  reportVoiceNotStarted,
 } from '@/app/actions/ai-practice'
 import {
-  VOICE_ATTEMPTS_PER_LESSON, VOICE_CLIENT_GRACE_SECONDS, VOICE_MAX_CONVERSATION_SECONDS, formatVoiceDurationFr,
+  VOICE_ATTEMPTS_PER_LESSON, VOICE_CLIENT_GRACE_SECONDS, VOICE_CONNECT_TIMEOUT_SECONDS, VOICE_MAX_CONVERSATION_SECONDS,
+  VOICE_UNAVAILABLE_FR, formatVoiceDurationFr,
 } from '@/lib/voice/limits'
 
 /**
@@ -32,6 +34,21 @@ export function microphoneErrorFr(name: string): string {
 /** After the server started the attempt, an interruption still counts it (proposed CGV art. 8). */
 export const ATTEMPT_USED_FR = 'Cet essai a été décompté.'
 
+/**
+ * VOC-07: the conversation never started. What the learner reads depends on the
+ * server's answer, never on a guess: given back, counted, or unknown when even
+ * the report could not get through.
+ */
+export const OTHER_NETWORK_FR = 'Si cela se répète, essayez avec un autre réseau : certains réseaux d’entreprise bloquent la voix.'
+export function notStartedFr(res: { counted?: boolean; error?: string } | null): string {
+  if (!res || res.error || res.counted === undefined) {
+    return 'La connexion a échoué. Vérifiez votre connexion internet, puis rechargez la page : elle vous dira combien d’essais il vous reste.'
+  }
+  return res.counted
+    ? `La connexion au service vocal a échoué. ${ATTEMPT_USED_FR} ${OTHER_NETWORK_FR}`
+    : `${VOICE_UNAVAILABLE_FR} ${OTHER_NETWORK_FR}`
+}
+
 const mmss = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
 // ── Voice state machine (French-labelled) ─────────────────────────────────────
@@ -44,7 +61,7 @@ function stateMeta(s: VoiceState, personaName: string): StateMeta {
     case 'micro':     return { label: 'Micro requis…',              dot: 'bg-amber-400 animate-pulse' }
     case 'connexion': return { label: 'Connexion…',                 dot: 'bg-amber-400 animate-pulse' }
     case 'ecoute':    return { label: 'Écoute — à vous de parler',  dot: 'bg-green-400 animate-pulse' }
-    case 'client':    return { label: `${personaName} répond…`,     dot: 'bg-primary animate-pulse' }
+    case 'client':    return { label: `${personaName} répond…`,     dot: 'bg-sky-400 animate-pulse' }
     case 'termine':   return { label: 'Terminé',                    dot: 'bg-white/40' }
     case 'erreur':    return { label: 'Erreur',                     dot: 'bg-red-400' }
   }
@@ -120,6 +137,16 @@ export default function VoicePracticeSession({
   const finalizingRef   = useRef(false)
   const finalizedRef    = useRef(false)
   const unmountedRef    = useRef(false)
+  /**
+   * VOC-07: each start is a run of its own. `launchedRef` turns true when the
+   * conversation really starts; a run that was given up (`runRef` moved on) can
+   * no longer change the screen, and a line that opens late is closed at once,
+   * so the microphone never stays open behind a page that says it is over.
+   */
+  const runRef          = useRef(0)
+  const launchedRef     = useRef(false)
+  /** The provider's id of the running conversation, known as soon as it starts. */
+  const conversationIdRef = useRef<string | undefined>(undefined)
   const transcriptRef   = useRef<HTMLDivElement>(null)
 
   const anon = pilotMode ? anonId : undefined
@@ -191,8 +218,7 @@ export default function VoicePracticeSession({
       await flushTurns()
       if (sid) {
         // XP-F2-01: the provider's conversation id, so the post-call analysis can be read.
-        let providerConversationId: string | undefined
-        try { providerConversationId = (conversationRef.current as unknown as { getId?: () => string } | null)?.getId?.() } catch { /* not connected */ }
+        const providerConversationId = conversationIdRef.current
         const res = await completeAiSession({ sessionId: sid, anonId: anon, status, durationSeconds, providerConversationId })
         // Claim finalisation ONLY on a confirmed terminal state. On failure the
         // flag stays false so a later path (unmount, disconnect) can retry.
@@ -209,8 +235,32 @@ export default function VoicePracticeSession({
     else setState('termine')
   }
 
+  /**
+   * VOC-07: ends a run whose conversation never started. The server closes the
+   * session and says whether the attempt is given back; the counter follows it.
+   * Safe to call twice: only the first call reports.
+   */
+  async function giveUpBeforeStart(): Promise<{ counted?: boolean; error?: string } | null> {
+    runRef.current++
+    const sid = sessionIdRef.current
+    if (!sid) return null
+    sessionIdRef.current = null
+    finalizedRef.current = true
+    const res = await reportVoiceNotStarted({ sessionId: sid }).catch(() => null)
+    if (!unmountedRef.current && typeof res?.attemptsRemaining === 'number') {
+      setAttemptsRemaining(res.attemptsRemaining)
+      onAttemptsUsed?.(res.attemptsRemaining)
+    }
+    return res
+  }
+
   // ── Start the live session ──────────────────────────────────────────────────
   async function start() {
+    const run = ++runRef.current
+    const stale = () => run !== runRef.current || unmountedRef.current
+    launchedRef.current = false
+    conversationRef.current = null
+    conversationIdRef.current = undefined
     setError('')
     finalizedRef.current = false
     endingRef.current    = false
@@ -239,6 +289,11 @@ export default function VoicePracticeSession({
     // 2. Server: create session + signed URL (API key never leaves the server).
     vlog('2/4 startVoiceSession: calling server action', { scenarioId })
     const res = await startVoiceSession({ scenarioId, anonId: anon })
+    // VOC-07: the learner left while the server was answering. Nothing started.
+    if (stale()) {
+      if (res.sessionId) void reportVoiceNotStarted({ sessionId: res.sessionId }).catch(() => {})
+      return
+    }
     // XP-F2-01: no consent yet — the parent shows the consent step.
     if (res.reason === 'consent_required' && onConsentRequired) {
       onConsentRequired()
@@ -282,26 +337,29 @@ export default function VoicePracticeSession({
       vlog('3/4 SDK: importing @11labs/client')
       const { Conversation } = await import('@11labs/client')
       vlog('3/4 SDK: imported — starting session (WebSocket connect)')
-      conversationRef.current = await Conversation.startSession({
+      const opening = Conversation.startSession({
         signedUrl: res.signedUrl,
         onConnect:      ({ conversationId }: { conversationId: string }) => {
           vlog('4/4 WebSocket: connected', { conversationId })
-          if (unmountedRef.current) return
+          if (stale()) return
+          launchedRef.current = true
+          conversationIdRef.current = conversationId
           setState('ecoute')
           startTimer()
         },
         onStatusChange: ({ status }: { status: string }) => {
           vlog('WebSocket status', status)
-          if (!unmountedRef.current && status === 'connecting') setState('connexion')
+          if (!stale() && status === 'connecting') setState('connexion')
         },
         onModeChange:   ({ mode }: { mode: 'speaking' | 'listening' }) => {
-          if (!unmountedRef.current) setState(mode === 'speaking' ? 'client' : 'ecoute')
+          if (!stale()) setState(mode === 'speaking' ? 'client' : 'ecoute')
         },
         onMessage:      ({ message, source }: { message: string; source: 'user' | 'ai' }) => {
-          addTurn(source === 'ai' ? 'agent' : 'learner', message)
+          if (run === runRef.current) addTurn(source === 'ai' ? 'agent' : 'learner', message)
         },
         onError:        (message: string, context?: unknown) => {
           verror('conversation onError', { message, context })
+          if (run !== runRef.current || !launchedRef.current) return
           void finalize('abandoned', true, withDetail(`Une erreur est survenue pendant la conversation. ${ATTEMPT_USED_FR}`, message))
         },
         onDisconnect:   (details: { reason: string; message?: string; context?: Event | CloseEvent }) => {
@@ -316,26 +374,46 @@ export default function VoicePracticeSession({
           // Normal end (learner pressed Terminer) → completed; otherwise a drop.
           // CX-RAPID-09: the agent closing the call (its ending, or the duration
           // cap) is a normal end too, not an interruption.
-          if (finalizedRef.current) return
+          if (finalizedRef.current || run !== runRef.current || !launchedRef.current) return
           if (endingRef.current || details.reason === 'agent') void finalize('completed', false)
           else void finalize('abandoned', true, withDetail(
             `La connexion a été interrompue. ${ATTEMPT_USED_FR}`,
             `${details.reason}${closeEvent?.code ? ` ws-close ${closeEvent.code} ${closeEvent.reason ?? ''}` : ''}${details.message ? ` — ${details.message}` : ''}`
           ))
         },
-      }) as unknown as Conversation
+      }) as unknown as Promise<Conversation>
+      // A line that opens after the run was given up is closed, never used.
+      opening.then(late => { if (stale()) late.endSession().catch(() => {}) }, () => {})
+      let timer: ReturnType<typeof setTimeout> | undefined
+      const opened = await Promise.race([
+        opening,
+        new Promise<never>((_resolve, reject) => {
+          timer = setTimeout(() => reject(new Error('no answer in time')), VOICE_CONNECT_TIMEOUT_SECONDS * 1000)
+        }),
+      ]).finally(() => clearTimeout(timer))
+      if (stale()) return
+      conversationRef.current = opened
       vlog('3/4 SDK: startSession resolved (conversation object ready)')
     } catch (e) {
       const err = e as Error
-      verror('SDK startSession threw', { name: err.name, message: err.message, stack: err.stack })
-      await finalize('abandoned', true, withDetail(
-        `La connexion au service vocal a échoué. ${ATTEMPT_USED_FR} Réessayez dans quelques minutes.`,
-        `SDK: ${err.message}`
-      ))
+      verror('SDK startSession threw', { name: err?.name, message: err?.message, stack: err?.stack })
+      // « Terminer » or leaving the page already dealt with it.
+      if (stale()) return
+      const outcome = await giveUpBeforeStart()
+      if (unmountedRef.current) return
+      setError(withDetail(notStartedFr(outcome), `SDK: ${err?.message ?? 'connection'}`))
+      setState('erreur')
     }
   }
 
   async function handleEnd() {
+    // VOC-07: ending before the conversation started is not a completed exercise,
+    // and it is not an attempt either: back to the start, with the counter.
+    if (!launchedRef.current) {
+      await giveUpBeforeStart()
+      if (!unmountedRef.current) onCancel()
+      return
+    }
     endingRef.current = true
     try { await conversationRef.current?.endSession() } catch { /* onDisconnect handles it */ }
     // Safety net if the SDK never fires onDisconnect.
@@ -372,7 +450,9 @@ export default function VoicePracticeSession({
       // application lifecycle does not depend on ElevenLabs acknowledging it.
       const stopProvider = () => { conv?.endSession().catch(() => {}) }
 
-      if (!finalizedRef.current) void finalize('abandoned', false).finally(stopProvider)
+      // VOC-07: left before the conversation started — reported as such, not as a used attempt.
+      if (sessionIdRef.current && !launchedRef.current) void giveUpBeforeStart()
+      else if (!finalizedRef.current) void finalize('abandoned', false).finally(stopProvider)
       else stopProvider()
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -411,7 +491,7 @@ export default function VoicePracticeSession({
             onClick={handleEnd}
             className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-red-500/15 text-red-300 text-xs font-semibold hover:bg-red-500/25 transition-colors"
           >
-            <PhoneOff className="w-3.5 h-3.5" /> Terminer
+            <PhoneOff className="w-3.5 h-3.5" /> {state === 'connexion' ? 'Annuler' : 'Terminer la conversation'}
           </button>
         )}
       </div>
@@ -433,7 +513,7 @@ export default function VoicePracticeSession({
           {lines.map((l, i) => (
             <div key={i} className={l.speaker === 'learner' ? 'text-right' : 'text-left'}>
               <p className={`text-[10px] font-bold uppercase tracking-widest mb-0.5 ${
-                l.speaker === 'learner' ? 'text-primary/70' : 'text-white/40'
+                l.speaker === 'learner' ? 'text-white/70' : 'text-white/60'
               }`}>
                 {l.speaker === 'learner' ? 'Vous' : personaName}
               </p>

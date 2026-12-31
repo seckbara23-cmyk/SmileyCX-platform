@@ -42,14 +42,14 @@ export default function VoiceConsentGate({
   return (
     <div className="flex flex-col gap-4 px-4 py-4 rounded-xl bg-white/[0.03] border border-white/10">
       <div className="flex items-center gap-2 text-sm font-bold text-white">
-        <ShieldCheck className="w-4 h-4 text-primary" /> Avant votre premier essai : le traitement de votre voix
+        <ShieldCheck className="w-4 h-4 text-white/60" /> Avant votre premier essai : le traitement de votre voix
       </div>
       {/* CX-RAPID-09 (VOC-01): the processing is stated first, as a message, then
           acknowledged with « J’ai compris ». The box still records an explicit,
           versioned consent: the server refuses any start without it. */}
       <p id="voice-consent-text" className="text-sm text-white/80 leading-relaxed">
         {textFr}{' '}
-        <Link href="/privacy" className="underline text-primary">Politique de confidentialité, article 6</Link>.
+        <Link href="/privacy" className="underline text-white hover:text-white/80">Politique de confidentialité, article 6</Link>.
       </p>
       <label className="flex items-start gap-3 text-sm text-white/90 font-semibold">
         <input

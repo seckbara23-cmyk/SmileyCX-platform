@@ -66,7 +66,7 @@ export default function VoiceFeedbackPanel({
               return (
                 <li key={c.id} className="px-4 py-3 rounded-xl bg-white/[0.03] border border-white/10">
                   <p className="flex items-center gap-2 text-sm font-semibold text-white">
-                    <Icon className="w-4 h-4 text-primary" /> {c.labelFr} — {c.resultLabelFr}
+                    <Icon className="w-4 h-4 text-white/60" /> {c.labelFr} — {c.resultLabelFr}
                   </p>
                   <p className="mt-1 text-sm text-white/70 leading-relaxed">{c.rationaleFr}</p>
                 </li>

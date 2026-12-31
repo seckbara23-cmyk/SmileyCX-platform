@@ -38,6 +38,28 @@ export const ATTEMPT_RULE_FR =
   'Un essai est décompté au lancement de la conversation, même si elle est interrompue ensuite. ' +
   'Un refus d’accès au micro, ou une erreur survenue avant le lancement, ne consomme pas d’essai.'
 
+/**
+ * VOC-07: every outage before the conversation starts reads the same, and none
+ * of them uses an attempt. The server's refusals and the screen share this text.
+ */
+export const VOICE_UNAVAILABLE_FR =
+  'L’entraînement vocal est momentanément indisponible. Aucun essai n’a été décompté. Réessayez dans quelques minutes.'
+
+/**
+ * VOC-07: the server records an attempt just before the browser connects. If the
+ * conversation then never starts (the provider's line is down, or a company
+ * network blocks it), the attempt is given back (`releaseUnstartedVoiceAttempt`).
+ * The server has only the browser's word for it, so it gives back at most this
+ * many per lesson and access period: that bounds what a false report could cost.
+ */
+export const VOICE_UNSTARTED_MAX = VOICE_ATTEMPTS_PER_LESSON
+
+/** How long the screen waits for the conversation to start before it gives up. */
+export const VOICE_CONNECT_TIMEOUT_SECONDS = 30
+
+/** A report that the conversation never started is only accepted this soon after the start. */
+export const VOICE_UNSTARTED_REPORT_SECONDS = 120
+
 /** Extra time the screen allows past the cap before it ends the call itself. */
 export const VOICE_CLIENT_GRACE_SECONDS = 15
 

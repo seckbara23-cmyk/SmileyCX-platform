@@ -23,6 +23,8 @@ export interface VoiceSessionLike {
   status: string
   started_at?: string | null
   completed_at?: string | null
+  /** 0 when the conversation never started (VOC-07): nothing was billed for it. */
+  duration_seconds?: number | null
 }
 
 export interface VoiceUsage {
@@ -40,6 +42,7 @@ export interface VoiceUsage {
 /** Seconds the server saw for one finished voice session, capped; null when it cannot tell. */
 export function measuredSeconds(s: VoiceSessionLike, cap = VOICE_MAX_CONVERSATION_SECONDS): number | null {
   if (s.mode !== 'voice' || s.status === 'active' || !s.started_at || !s.completed_at) return null
+  if (s.duration_seconds === 0) return null
   const span = (Date.parse(s.completed_at) - Date.parse(s.started_at)) / 1000
   if (!Number.isFinite(span) || span < 0) return null
   return Math.min(Math.round(span), cap)

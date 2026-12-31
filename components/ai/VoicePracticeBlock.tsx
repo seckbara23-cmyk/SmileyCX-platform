@@ -180,7 +180,7 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
       {/* Section header */}
       <div className="flex items-center gap-2.5 mb-4">
         <div className="w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center">
-          <Mic className="w-4 h-4 text-primary" />
+          <Mic className="w-4 h-4 text-white/80" />
         </div>
         <div>
           <p className="text-[11px] font-bold text-white/40 uppercase tracking-widest">Pratique — Relation client</p>
@@ -204,7 +204,7 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
         <div className="flex flex-col gap-5">
           {!scenario.voiceAvailable && (
             <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/10">
-              <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+              <Info className="w-4 h-4 text-white/60 shrink-0 mt-0.5" />
               <p className="text-xs text-white/55 leading-relaxed">
                 La conversation vocale avec {scenario.personaName} est en cours de configuration.
                 En attendant, préparez votre approche puis évaluez-vous.
@@ -232,7 +232,7 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
               <ul className="flex flex-col gap-1.5">
                 {scenario.objectives.map((o, i) => (
                   <li key={i} className="flex items-start gap-2 text-sm text-white/70 leading-relaxed">
-                    <span className="text-primary mt-0.5">•</span> {o}
+                    <span className="text-white/60 mt-0.5">•</span> {o}
                   </li>
                 ))}
               </ul>
@@ -242,10 +242,10 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
           {scenario.voiceAvailable ? (
             <>
               <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/10">
-                <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-white/60 shrink-0 mt-0.5" />
                 <p className="text-xs text-white/55 leading-relaxed">
                   Vous allez parler avec {scenario.personaName} à voix haute. Autorisez votre
-                  microphone, gérez l&apos;échange, puis évaluez-vous. Cliquez sur «&nbsp;Terminer&nbsp;»
+                  microphone, gérez l&apos;échange, puis évaluez-vous. Cliquez sur «&nbsp;Terminer la conversation&nbsp;»
                   quand vous avez fini. {ATTEMPT_RULE_FR}
                 </p>
               </div>
@@ -266,7 +266,7 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
             <>
               {/* No agent configured / voice unavailable → French setup notice + self-assessment fallback */}
               <div className="flex items-start gap-2.5 px-4 py-3 rounded-xl bg-white/[0.03] border border-white/10">
-                <Info className="w-4 h-4 text-primary shrink-0 mt-0.5" />
+                <Info className="w-4 h-4 text-white/60 shrink-0 mt-0.5" />
                 <p className="text-xs text-white/55 leading-relaxed">
                   La conversation vocale avec {scenario.personaName} est en cours de configuration.
                   En attendant, préparez votre approche puis évaluez-vous ci-dessous.
@@ -348,8 +348,8 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
         />
       )}
 
-      {/* XP-F2-04: withdrawal and deletion, reachable wherever the exercise is. */}
-      {phase === 'intro' && !pilotMode && <VoiceDataControls />}
+      {/* XP-F2-04: withdrawal and deletion, reachable wherever the exercise is, whatever the operating mode. */}
+      {phase === 'intro' && <VoiceDataControls />}
     </div>
   )
 }

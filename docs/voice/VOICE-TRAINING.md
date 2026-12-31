@@ -31,8 +31,18 @@ every server action answers « pas encore ouvert » before doing anything else.
 | 5 minutes per conversation (`VOICE_MAX_CONVERSATION_SECONDS`) | the agent's own setting; the screen ends the call 15 seconds later if the agent did not |
 | Only the five reviewed customers, only in their own course | `personaBySlug`, `personaRunsInCourse` in `app/actions/ai-practice.ts` |
 
-**When an attempt counts:** when the server holds a signed URL and records the session with its attempt. A refused
-microphone, a refusal by the server or a provider error before that point uses none. A drop afterwards uses it.
+**When an attempt counts.** The server records the session and its attempt just before the browser connects. A refused
+microphone, a refusal by the server or a provider error before that point uses none. A drop once the conversation has
+started uses it.
+
+**When the conversation never starts** (the line cannot open, does not answer within 30 seconds, or the learner cancels or
+leaves first), the screen reports it (`reportVoiceNotStarted`) and the attempt is given back:
+
+- The ledger row stays. The session is marked « abandoned » after 0 seconds, and those are subtracted from the count.
+  Only the server writes a 0; a 0 sent by a browser is stored as unknown.
+- The server has only the browser's word for it. It refuses when the session has a saved turn or the report comes more
+  than 2 minutes after the start, and gives back at most 5 attempts per lesson and access period.
+- Erasing the voice data removes those marks with the sessions: an attempt given back before the erasure counts again.
 
 ## The learner's data
 

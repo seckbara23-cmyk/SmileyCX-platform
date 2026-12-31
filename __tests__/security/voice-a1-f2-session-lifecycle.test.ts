@@ -400,7 +400,9 @@ describe('VOICE-A1 F-2 — the client lifecycle authority', () => {
 
   it('16. the explicit Terminer safety net is preserved', () => {
     const s = src()
-    expect(s).toMatch(/async function handleEnd\(\)[\s\S]{0,320}if \(!finalizedRef\.current\) await finalize\('completed', false\)/)
+    expect(s).toMatch(/async function handleEnd\(\)[\s\S]{0,700}if \(!finalizedRef\.current\) await finalize\('completed', false\)/)
+    // VOC-07: it only completes a conversation that really started.
+    expect(s).toMatch(/async function handleEnd\(\) \{[\s\S]{0,240}if \(!launchedRef\.current\) \{\s+await giveUpBeforeStart\(\)[\s\S]{0,120}return\s+\}\s+endingRef\.current = true/)
   })
 
   it('RESIDUAL: hard tab-close / refresh is deliberately NOT handled in F-2', () => {

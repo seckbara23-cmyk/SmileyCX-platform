@@ -24,6 +24,8 @@ const m = vi.hoisted(() => ({
   saveSelfAssessment: vi.fn(async () => ({ ok: true })),
   startVoiceSession: vi.fn(),
   saveAiTurns: vi.fn(async () => ({ ok: true })),
+  reportVoiceNotStarted: vi.fn(),
+  connect: null as null | ((_o: SdkOptions) => Promise<{ endSession: () => Promise<void> }>),
   getVoiceFeedback: vi.fn(),
   getSessionCoaching: vi.fn(async () => null),
   getVoiceConsentStatus: vi.fn(),
@@ -35,7 +37,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('@/app/actions/ai-practice', () => ({
   createAiSession: m.createAiSession, completeAiSession: m.completeAiSession, saveSelfAssessment: m.saveSelfAssessment,
-  startVoiceSession: m.startVoiceSession, saveAiTurns: m.saveAiTurns, getVoiceFeedback: m.getVoiceFeedback,
+  startVoiceSession: m.startVoiceSession, reportVoiceNotStarted: m.reportVoiceNotStarted, saveAiTurns: m.saveAiTurns, getVoiceFeedback: m.getVoiceFeedback,
   getSessionCoaching: m.getSessionCoaching,
 }))
 vi.mock('@/app/actions/voice-consent', () => ({
@@ -47,6 +49,7 @@ vi.mock('@11labs/client', () => ({
   Conversation: {
     startSession: vi.fn(async (o: SdkOptions) => {
       m.sdk.push(o)
+      if (m.connect) return m.connect(o)
       return { endSession: m.endSession, getId: () => 'conv_test_0001' }
     }),
   },
@@ -58,7 +61,7 @@ import type { VoiceScenario } from '@/app/actions/ai-practice'
 import { personaById, publicPersona } from '@/lib/voice/personas'
 import { personaSelfAssessment } from '@/lib/voice/self-assessment'
 import {
-  ATTEMPT_RULE_FR, VOICE_ATTEMPTS_EXHAUSTED_FR, VOICE_CLIENT_GRACE_SECONDS, VOICE_MAX_CONVERSATION_SECONDS,
+  ATTEMPT_RULE_FR, VOICE_ATTEMPTS_EXHAUSTED_FR, VOICE_CLIENT_GRACE_SECONDS, VOICE_CONNECT_TIMEOUT_SECONDS, VOICE_MAX_CONVERSATION_SECONDS,
   formatVoiceDurationFr,
 } from '@/lib/voice/limits'
 import { measuredSeconds, summarizeVoiceUsage, formatMinutesFr } from '@/lib/voice/usage'
@@ -107,6 +110,8 @@ async function agentEndsThenBackToStart(sdk: SdkOptions) {
 beforeEach(() => {
   for (const fn of Object.values(m)) if (typeof fn === 'function' && 'mockClear' in fn) (fn as ReturnType<typeof vi.fn>).mockClear()
   m.sdk.length = 0
+  m.connect = null
+  m.reportVoiceNotStarted.mockResolvedValue({ counted: false, attemptsRemaining: 5 })
   m.getVoiceConsentStatus.mockResolvedValue({ accepted: true, version: 'voix-1.0', textFr: 'Texte du consentement.' })
   m.getVoiceFeedback.mockResolvedValue({ feedback: { summaryFr: 'Résumé.', criteria: [], retryInvited: true } })
 })
@@ -229,6 +234,107 @@ describe('VOC-07: provider outage', () => {
   })
 })
 
+describe('VOC-07: the line never opens (outage after the start, or a network that blocks it)', () => {
+  const block = (remaining = 5) => render(<VoicePracticeBlock scenario={scenario({ attempts: { state: 'available', remaining, limit: 5 } })} pilotMode={false} />)
+  const refused = async () => { throw new Error('socket') }
+
+  it('the attempt is given back, the counter goes up again, and the screen says so', async () => {
+    micOk(); m.connect = refused
+    m.startVoiceSession.mockResolvedValueOnce(started(4))
+    block()
+    fireEvent.click(startButton())
+    expect(await screen.findByText(new RegExp(UNAVAILABLE))).toHaveTextContent(/essayez avec un autre réseau/)
+    expect(screen.getByText('Essais restants : 5 sur 5')).toBeInTheDocument()
+    expect(m.reportVoiceNotStarted).toHaveBeenCalledTimes(1)
+    expect(m.completeAiSession).not.toHaveBeenCalled()
+    // Nothing to assess: only « Réessayer » and « Retour ».
+    expect(screen.queryByRole('button', { name: /Passer à l'auto-évaluation/ })).toBeNull()
+    m.connect = null
+    m.startVoiceSession.mockResolvedValueOnce(started(4))
+    fireEvent.click(screen.getByRole('button', { name: /Réessayer/ }))
+    await waitFor(() => expect(m.sdk).toHaveLength(2))
+    expect(await screen.findByText('Essais restants : 4 sur 5')).toBeInTheDocument()
+  })
+
+  it('counted, or unknown: the screen repeats the server\'s answer and never guesses', async () => {
+    micOk(); m.connect = refused
+    m.startVoiceSession.mockResolvedValueOnce(started(3)).mockResolvedValueOnce(started(3))
+    m.reportVoiceNotStarted.mockResolvedValueOnce({ counted: true, attemptsRemaining: 3 }).mockRejectedValueOnce(new Error('offline'))
+    block()
+    fireEvent.click(startButton())
+    expect(await screen.findByText(/La connexion au service vocal a échoué\. Cet essai a été décompté\./)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /Réessayer/ }))
+    const unknown = await screen.findByText(/rechargez la page : elle vous dira combien d’essais il vous reste/)
+    expect(unknown).not.toHaveTextContent(/décompté/)
+  })
+
+  it('no answer at all: the screen gives up by itself, and a line that opens later is closed at once', async () => {
+    micOk()
+    let open!: (_c: { endSession: () => Promise<void> }) => void
+    m.connect = () => new Promise(r => { open = r })
+    m.startVoiceSession.mockResolvedValueOnce(started(4))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    block()
+    fireEvent.click(startButton())
+    await act(async () => { await vi.advanceTimersByTimeAsync(1000) })
+    expect(m.sdk).toHaveLength(1)
+    await act(async () => { await vi.advanceTimersByTimeAsync((VOICE_CONNECT_TIMEOUT_SECONDS - 2) * 1000) })
+    expect(m.reportVoiceNotStarted).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(3000) })
+    expect(m.reportVoiceNotStarted).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(new RegExp(UNAVAILABLE))).toBeInTheDocument()
+    await act(async () => { m.sdk[0].onConnect({ conversationId: 'conv_late_0001' }); open({ endSession: m.endSession }) })
+    expect(m.endSession).toHaveBeenCalledTimes(1)
+    expect(screen.getByText(new RegExp(UNAVAILABLE))).toBeInTheDocument() // the late line changes nothing on screen
+    expect(m.reportVoiceNotStarted).toHaveBeenCalledTimes(1)
+  })
+
+  it('« Annuler » while connecting goes back to the start: not a completed exercise, not an attempt', async () => {
+    micOk()
+    m.connect = () => new Promise(() => {})
+    m.startVoiceSession.mockResolvedValueOnce(started(4))
+    block()
+    fireEvent.click(startButton())
+    await waitFor(() => expect(m.sdk).toHaveLength(1))
+    expect(screen.queryByRole('button', { name: /Terminer la conversation/ })).toBeNull()
+    fireEvent.click(await screen.findByRole('button', { name: /Annuler/ }))
+    expect(await screen.findByText(/^Essais restants : 5 sur 5\./)).toBeInTheDocument()
+    expect(m.reportVoiceNotStarted).toHaveBeenCalledTimes(1)
+    expect(m.completeAiSession).not.toHaveBeenCalled()
+  })
+
+  it('leaving the page while connecting, or while the server answers, reports it once', async () => {
+    micOk()
+    m.connect = () => new Promise(() => {})
+    m.startVoiceSession.mockResolvedValueOnce(started(4))
+    const page = block()
+    fireEvent.click(startButton())
+    await waitFor(() => expect(m.sdk).toHaveLength(1))
+    page.unmount()
+    await waitFor(() => expect(m.reportVoiceNotStarted).toHaveBeenCalledTimes(1))
+
+    let answer!: (_r: unknown) => void
+    m.startVoiceSession.mockImplementationOnce(() => new Promise(r => { answer = r }))
+    const again = block()
+    fireEvent.click(startButton())
+    await waitFor(() => expect(m.startVoiceSession).toHaveBeenCalledTimes(2))
+    again.unmount()
+    await act(async () => { answer(started(4)) })
+    await waitFor(() => expect(m.reportVoiceNotStarted).toHaveBeenCalledTimes(2))
+    expect(m.sdk).toHaveLength(1) // no line was opened for a page that is gone
+    expect(m.completeAiSession).not.toHaveBeenCalled()
+  })
+})
+
+describe('VOC-14: the learner’s rights are reachable from the exercise', () => {
+  it.each([false, true])('« Mes données vocales » opens, whatever the operating mode (pilot: %s)', async pilotMode => {
+    render(<VoicePracticeBlock scenario={scenario()} pilotMode={pilotMode} />)
+    fireEvent.click(screen.getByRole('button', { name: /Mes données vocales/ }))
+    expect(await screen.findByRole('button', { name: /Supprimer mes données vocales/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /Retirer/ })).toBeInTheDocument()
+  })
+})
+
 describe('cost control: the per-attempt duration cap', () => {
   it('the screen shows the cap and ends the call itself just past it, as a normal end', async () => {
     micOk()
@@ -280,8 +386,9 @@ describe('VOC-08: cost per attempt is measurable', () => {
       { scenario_id: 'A', mode: 'voice', status: 'abandoned', started_at: at(0), completed_at: at(3600) }, // closed late: capped
       { scenario_id: 'A', mode: 'voice', status: 'active', started_at: at(0), completed_at: null },
       { scenario_id: 'A', mode: 'self', status: 'completed', started_at: at(0), completed_at: at(900) },
+      { scenario_id: 'A', mode: 'voice', status: 'abandoned', started_at: at(0), completed_at: at(30), duration_seconds: 0 }, // never started
     ]
-    expect(rows.map(r => measuredSeconds(r))).toEqual([150, VOICE_MAX_CONVERSATION_SECONDS, null, null])
+    expect(rows.map(r => measuredSeconds(r))).toEqual([150, VOICE_MAX_CONVERSATION_SECONDS, null, null, null])
     expect(summarizeVoiceUsage(rows, 3)).toEqual({
       attempts: 3, finishedSessions: 2, measuredSeconds: 450, averageSecondsPerSession: 225, capSeconds: 300,
     })

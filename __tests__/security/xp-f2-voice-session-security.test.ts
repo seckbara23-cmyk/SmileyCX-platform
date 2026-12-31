@@ -896,6 +896,111 @@ describe('XP-F2-04: restricted UAT — voice closed for everyone except the list
   })
 })
 
+describe('VOC-07: an attempt whose conversation never started is given back', () => {
+  const start = async () => (await actions()).startVoiceSession({ scenarioId: SCENARIO })
+  const notStarted = async (sessionId: string) => (await actions()).reportVoiceNotStarted({ sessionId })
+  const row = (id?: string) => state.db.ai_sessions.find(s => s.id === id)!
+
+  it('the session is closed, the ledger keeps its row, and the learner has five attempts again', async () => {
+    const s = await start()
+    expect(s.attemptsRemaining).toBe(4)
+    expect(await notStarted(s.sessionId!)).toEqual({ counted: false, attemptsRemaining: 5 })
+    expect(row(s.sessionId)).toMatchObject({ status: 'abandoned', duration_seconds: 0 })
+    expect(state.db.voice_attempts).toHaveLength(1)
+    expect((await start()).attemptsRemaining).toBe(4) // free at once: no « déjà en cours »
+  })
+
+  it('a repeated report changes nothing and gives nothing more', async () => {
+    const s = await start()
+    await notStarted(s.sessionId!)
+    const closedAt = row(s.sessionId).completed_at
+    expect(await notStarted(s.sessionId!)).toEqual({ counted: false, attemptsRemaining: 5 })
+    expect(row(s.sessionId).completed_at).toBe(closedAt)
+  })
+
+  it('five real attempts stay the limit, whatever was given back before', async () => {
+    for (let i = 0; i < 3; i++) await notStarted((await start()).sessionId!)
+    for (let left = 4; left >= 0; left--) {
+      const s = await start()
+      expect(s.attemptsRemaining).toBe(left)
+      row(s.sessionId).status = 'completed'
+    }
+    const sixth = await start()
+    expect(sixth.reason).toBe('attempts_exhausted')
+    expect(sixth.signedUrl).toBeUndefined()
+  })
+
+  it('a browser that always reports « never started » gets five back and no more', async () => {
+    let lines = 0
+    for (let i = 0; i < 15; i++) {
+      const s = await start()
+      if (!s.signedUrl) break
+      lines++
+      const r = await notStarted(s.sessionId!)
+      expect(r.counted, `report ${i + 1}`).toBe(i >= 5)
+    }
+    expect(lines).toBe(10)
+    expect((await start()).reason).toBe('attempts_exhausted')
+  })
+
+  it('counted when the conversation left a trace, or when the report comes late', async () => {
+    const spoken = await start()
+    state.db.ai_turns.push({ session_id: spoken.sessionId, speaker: 'agent', transcript: 'Bonjour', turn_index: 0 })
+    expect(await notStarted(spoken.sessionId!)).toEqual({ counted: true, attemptsRemaining: 4 })
+    expect(row(spoken.sessionId).duration_seconds).toBeNull()
+
+    const late = await start()
+    row(late.sessionId).started_at = T(3)
+    expect(await notStarted(late.sessionId!)).toEqual({ counted: true, attemptsRemaining: 3 })
+  })
+
+  it('a finished or interrupted conversation can never be given back', async () => {
+    const a = await actions()
+    for (const status of ['completed', 'abandoned'] as const) {
+      const s = await start()
+      // A browser's own « 0 second » is not the server's mark.
+      await a.completeAiSession({ sessionId: s.sessionId!, status, durationSeconds: 0 })
+      expect(row(s.sessionId).duration_seconds).toBeNull()
+      expect((await notStarted(s.sessionId!)).counted).toBe(true)
+    }
+    expect((await start()).attemptsRemaining).toBe(2)
+  })
+
+  it('only the learner\'s own voice session, and only while voice is open to them', async () => {
+    const s = await start()
+    state.user = { id: 'U2', email: 'u2@example.test' }
+    expect(await notStarted(s.sessionId!)).toEqual({ error: 'Session introuvable.' })
+    state.user = null
+    expect(await notStarted(s.sessionId!)).toEqual({ error: 'Session introuvable.' })
+    state.user = { id: 'U1', email: 'u1@example.test' }
+    state.open = false
+    expect(await notStarted(s.sessionId!)).toEqual({ error: 'closed' })
+    expect(row(s.sessionId).status).toBe('active')
+    state.open = true
+    const self = '44444444-4444-4444-8444-444444444444'
+    state.db.ai_sessions.push({ id: self, user_id: 'U1', scenario_id: SCENARIO, status: 'active', mode: 'self', started_at: T(1) })
+    expect((await notStarted(self)).error).toBeTruthy()
+    expect(row(self).status).toBe('active')
+    expect((await notStarted('not-a-uuid')).error).toBe('Données invalides.')
+  })
+
+  it('when the database cannot answer, nothing is claimed and nothing is given back', async () => {
+    const s = await start()
+    state.failRead.add('ai_turns')
+    expect(await notStarted(s.sessionId!)).toEqual({ error: 'Service indisponible.' })
+    expect(row(s.sessionId).status).toBe('active')
+  })
+
+  it('attempts given back belong to their own access period', async () => {
+    const s = await start()
+    await notStarted(s.sessionId!)
+    row(s.sessionId).started_at = T(60)
+    state.db.voice_attempts[0].started_at = T(60)
+    state.db.entitlements = [{ user_id: 'U1', course_id: 'C2', status: 'ACTIVE', starts_at: T(10), expires_at: null, revoked_at: null, created_at: T(10) }]
+    expect((await start()).attemptsRemaining).toBe(4)
+  })
+})
+
 describe('XP-F2-READY-01: the five attempts survive a voluntary erasure', () => {
   const start = async () => (await actions()).startVoiceSession({ scenarioId: SCENARIO })
   const finishLive = () => { for (const s of state.db.ai_sessions) if (s.status === 'active') s.status = 'completed' }
