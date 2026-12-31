@@ -1,0 +1,4 @@
+# Every text file is stored with LF. Without this line, Git for Windows checks
+# them out with CRLF (core.autocrlf=true), and the tests that compare a file
+# byte for byte, or match its source line by line, fail on that machine only.
+* text=auto eol=lf
