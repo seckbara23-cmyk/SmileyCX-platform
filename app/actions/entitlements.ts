@@ -36,6 +36,8 @@ import {
   LIVE_STATUSES,
   type EntitlementSource,
 } from '@/lib/entitlements'
+import { SERVICE_FAILURE_REASON_MIN, frenchDay, lastDay } from '@/lib/enterprise'
+import { companyAccessTerms } from '@/lib/enterprise/access-terms'
 
 const log = createLogger('actions/entitlements')
 
@@ -303,8 +305,14 @@ export async function cancelEntitlement(entitlementId: string, reason?: string) 
  * It is not a new sale and touches no payment. A suspended access stays
  * suspended. An access already marked REVOKED, EXPIRED or CANCELLED is history:
  * the answer there is a new access, as for every other transition.
+ *
+ * A company access lasts six months by contract (CGV, art. 10.3). Past that, only
+ * a service failure justifies more time: the administrator confirms it and
+ * describes it. The licence keeps the end of the contract.
+ *
+ * No trace, no extension: when the log cannot be written, the date goes back.
  */
-export async function extendEntitlement(entitlementId: string, day: string, reason: string): Promise<EntitlementActionResult> {
+export async function extendEntitlement(entitlementId: string, day: string, reason: string, serviceFailure = false): Promise<EntitlementActionResult> {
   const admin = await requirePlatformAdmin()
   const { ip, userAgent } = await actorContext()
   const why = (reason ?? '').trim()
@@ -313,7 +321,7 @@ export async function extendEntitlement(entitlementId: string, day: string, reas
   const db = createAdminClient()
   const { data: current, error: readError } = await db
     .from('entitlements')
-    .select('id, user_id, course_id, status, source, expires_at')
+    .select('id, user_id, course_id, status, source, starts_at, expires_at')
     .eq('id', entitlementId)
     .maybeSingle()
   if (readError) return { ok: false, message: 'Cet accès n’a pas pu être lu. Rien n’a été modifié.' }
@@ -325,13 +333,27 @@ export async function extendEntitlement(entitlementId: string, day: string, reas
   const next = extendedExpiry(current.expires_at as string | null, day)
   if (!next.ok) return { ok: false, message: next.error }
 
+  let company: { contractualExpiresAt: string | null; serviceFailure: boolean } | null = null
+  if (current.source === 'CORPORATE_LICENSE') {
+    const terms = await companyAccessTerms(db, { id: current.id as string, starts_at: current.starts_at as string | null })
+    if (!terms) return { ok: false, message: 'Les dates prévues au contrat n’ont pas pu être lues. Rien n’a été modifié.' }
+    const beyond = !terms.sixMonths || lastDay(next.expiresAt) > lastDay(terms.sixMonths)
+    if (beyond && serviceFailure !== true) {
+      return { ok: false, message: `Accès d’entreprise : ${terms.sixMonths ? `après le ${frenchDay(lastDay(terms.sixMonths))}, fin des six mois,` : 'au-delà de six mois,'} seule une panne du service permet de prolonger. Confirmez-la et décrivez-la. Rien n’a été modifié.` }
+    }
+    if (beyond && why.length < SERVICE_FAILURE_REASON_MIN) {
+      return { ok: false, message: `Décrivez la panne : quand, combien de temps (${SERVICE_FAILURE_REASON_MIN} caractères minimum). Rien n’a été modifié.` }
+    }
+    company = { contractualExpiresAt: terms.contractEnd, serviceFailure: beyond }
+  }
+
   const record = (outcome: 'success' | 'failure', detail?: string) => logAuditEvent({
     eventType: 'entitlement.extended', actorType: 'admin', actorId: admin.id, actorEmail: admin.email,
     subjectUserId: current.user_id, method: 'admin_panel', outcome,
     reason: detail ?? why.slice(0, 500), ip, userAgent,
     metadata: {
       entitlementId, courseId: current.course_id, source: current.source, status: current.status,
-      previousExpiresAt: current.expires_at, newExpiresAt: next.expiresAt,
+      previousExpiresAt: current.expires_at, newExpiresAt: next.expiresAt, ...company,
     },
   })
 
@@ -350,7 +372,20 @@ export async function extendEntitlement(entitlementId: string, day: string, reas
   }
   if (!changed?.length) return { ok: false, message: 'Cet accès a changé entre-temps. Actualisez la page.' }
 
-  await record('success')
+  if (!(await record('success'))) {
+    const { data: undone } = await db
+      .from('entitlements')
+      .update({ expires_at: current.expires_at as string })
+      .eq('id', entitlementId)
+      .eq('expires_at', next.expiresAt)
+      .select('id')
+    return {
+      ok: false,
+      message: undone?.length
+        ? 'La prolongation n’a pas pu être inscrite au journal : elle a été annulée. Réessayez.'
+        : 'La nouvelle date est enregistrée, mais pas inscrite au journal. Ne recommencez pas et prévenez le support technique.',
+    }
+  }
   revalidatePath('/admin/entitlements')
   return { ok: true, message: 'Accès prolongé.' }
 }

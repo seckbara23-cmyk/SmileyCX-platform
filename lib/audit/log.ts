@@ -101,6 +101,22 @@ export type AuditEventType =
   // An administrator's override is audited by migration 069 in the database.
   | 'certificate.issued'
   | 'certificate.issuance_refused'
+  // Company orders. Migration 071 records every step in enterprise_license_events,
+  // and writes `payment_recorded` / `payment_reversed` here in the same transaction
+  // as the change; the application writes the refusals and the other steps.
+  | 'enterprise.order_created'
+  | 'enterprise.order_cancelled'
+  | 'enterprise.billing_updated'
+  | 'enterprise.payment_recorded'
+  | 'enterprise.payment_record_refused'
+  | 'enterprise.payment_reversed'
+  | 'enterprise.payment_reversal_refused'
+  | 'enterprise.import_previewed'
+  | 'enterprise.import_committed'
+  | 'enterprise.license_transferred'
+  | 'enterprise.license_transfer_refused'
+  | 'enterprise.licenses_expired'
+  | 'enterprise.followup_exported'
   // QUI-14 — extra final-exam tries. Migration 072 writes the success in the
   // same transaction as the grant; the application writes refusals only.
   | 'assessment.attempts_granted'
@@ -192,4 +208,30 @@ export async function lastSuccessfulAuditEventAt(
   } catch {
     return { readable: false, at: null }
   }
+}
+
+export interface AccessExtension {
+  id: string | number
+  created_at: string
+  actor_email: string | null
+  reason: string | null
+  metadata: { entitlementId?: string; newExpiresAt?: string } | null
+}
+
+/**
+ * The extensions of these accesses, newest first, for the history of a company
+ * order. Null when they cannot be read. Callers show it to administrators only.
+ */
+export async function readAccessExtensions(accessIds: string[], holderIds: string[]): Promise<AccessExtension[] | null> {
+  if (accessIds.length === 0 || holderIds.length === 0) return []
+  const { data, error } = await createAdminClient()
+    .from('audit_log')
+    .select('id, created_at, actor_email, reason, metadata')
+    .eq('event_type', 'entitlement.extended')
+    .eq('outcome', 'success')
+    .in('subject_user_id', holderIds.slice(0, 200))
+    .order('created_at', { ascending: false })
+    .limit(200)
+  if (error) return null
+  return ((data ?? []) as AccessExtension[]).filter(x => accessIds.includes(x.metadata?.entitlementId ?? ''))
 }

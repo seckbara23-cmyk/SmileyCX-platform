@@ -65,7 +65,7 @@ describe('AUDIT-SEC-01 — 061 exists, alone, as one transaction', () => {
     // PAY-2C later authored 062. The rule is not "nothing above 061" but
     // "nothing above 061 reopens the audit_log grant layer".
     const above = f.filter(x => parseInt(x, 10) > 61)
-    expect(above).toEqual(['062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '072_admin_support.sql', '073_shared_counter_privileges.sql'])
+    expect(above).toEqual(['062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '071_enterprise_orders.sql', '072_admin_support.sql', '073_shared_counter_privileges.sql'])
     const m062 = read('supabase/migrations/062_atomic_payment_completion.sql')
       .replace(/--[^\n]*/g, m => ' '.repeat(m.length))
     for (const stmt of m062.match(/^\s*(grant|revoke)\s[\s\S]*?;/gim) ?? []) {
@@ -367,10 +367,11 @@ describe('AUDIT-SEC-01 — cross-artifact: who actually uses audit_log', () => {
     return out
   }
 
-  it('the ONLY audit_log accessors in the codebase are the service-role helper\'s INSERT and one SELECT', () => {
+  it('the ONLY audit_log accessors in the codebase are the service-role helper\'s INSERT and two SELECTs', () => {
     // This is what makes removing anon's SELECT and narrowing authenticated's
     // to SELECT-only safe: no browser role reads the table. XP-PAYTECH-06's one read,
     // when an event last succeeded, is the service role's, which 061 preserves.
+    // So is the second: the extensions listed in the history of a company order.
     const hits: string[] = []
     for (const f of sourceFiles()) {
       const src = read(f).replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '')
@@ -379,7 +380,7 @@ describe('AUDIT-SEC-01 — cross-artifact: who actually uses audit_log', () => {
         hits.push(`${f}:${/\.insert\(/.test(window) ? 'INSERT' : /\.select\(/.test(window) ? 'SELECT' : 'OTHER'}`)
       }
     }
-    expect(hits).toEqual(['lib/audit/log.ts:INSERT', 'lib/audit/log.ts:SELECT'])
+    expect(hits).toEqual(['lib/audit/log.ts:INSERT', 'lib/audit/log.ts:SELECT', 'lib/audit/log.ts:SELECT'])
     // ...and it goes through the service-role client, which 061 preserves.
     const helper = read('lib/audit/log.ts')
     expect(helper).toContain('createAdminClient()')

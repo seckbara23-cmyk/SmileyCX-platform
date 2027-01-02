@@ -68,6 +68,16 @@ import {
   managerPaymentText,
   type ManagerPaymentEmailData,
 } from './templates/manager-payment'
+import {
+  enterpriseInvitationEmailHtml,
+  enterpriseInvitationEmailText,
+  enterpriseInvitationSubject,
+  type EnterpriseInvitationEmailData,
+  enterpriseAccessEmailHtml,
+  enterpriseAccessEmailText,
+  enterpriseAccessSubject,
+  type EnterpriseAccessEmailData,
+} from './templates/enterprise-invitation'
 
 const log = createLogger('email')
 
@@ -315,6 +325,32 @@ export async function sendCommercialIntegrityAlert(
     subject: commercialIntegrityAlertSubject(data),
     html:    commercialIntegrityAlertHtml(data),
     text:    commercialIntegrityAlertText(data),
+  })
+}
+
+/** An employee whose account was just created: the link to choose a password. */
+export async function sendEnterpriseInvitationEmail(
+  to: string,
+  data: EnterpriseInvitationEmailData,
+): Promise<SendResult> {
+  return sendEmail({
+    to,
+    subject: enterpriseInvitationSubject(data),
+    html:    enterpriseInvitationEmailHtml(data),
+    text:    enterpriseInvitationEmailText(data),
+  })
+}
+
+/** An employee who already had an account: the courses the company opened. */
+export async function sendEnterpriseAccessEmail(
+  to: string,
+  data: EnterpriseAccessEmailData,
+): Promise<SendResult> {
+  return sendEmail({
+    to,
+    subject: enterpriseAccessSubject(data),
+    html:    enterpriseAccessEmailHtml(data),
+    text:    enterpriseAccessEmailText(data),
   })
 }
 

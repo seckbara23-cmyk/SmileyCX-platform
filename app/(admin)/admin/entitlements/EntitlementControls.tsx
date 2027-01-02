@@ -23,11 +23,14 @@ export function EntitlementControls({
   entitlementId,
   status,
   expiresAt,
+  company = false,
   label,
 }: {
   entitlementId: string
   status: string
   expiresAt: string | null
+  /** Given by a company order: six months at most, unless the service failed. */
+  company?: boolean
   /** Learner and course, repeated in the window that covers the list. */
   label?: string
 }) {
@@ -108,12 +111,13 @@ export function EntitlementControls({
       {extending && expiresAt && (
         <ExtendForm
           expiresAt={expiresAt}
+          company={company}
           label={label}
           pending={pending}
           error={error}
           onClose={() => { setError(''); setExtending(false) }}
-          onSubmit={(day, reason) => run(async () => {
-            const r = await extendEntitlement(entitlementId, day, reason)
+          onSubmit={(day, reason, serviceFailure) => run(async () => {
+            const r = await extendEntitlement(entitlementId, day, reason, serviceFailure)
             if (r.ok) setExtending(false)
             return r
           })}
@@ -125,6 +129,8 @@ export function EntitlementControls({
 }
 
 const DAY_MS = 86_400_000
+/** The last day of an access: an end at midnight belongs to the day before. */
+const lastInstant = (expiresAt: string) => new Date(expiresAt).getTime() - 1
 
 /**
  * ADM-04 — a later end date for the same access. Proposes 30 more days.
@@ -132,17 +138,19 @@ const DAY_MS = 86_400_000
  * A window over the page, not a panel in the row: the list scrolls sideways on
  * a laptop, and a panel in its last column opened half outside the screen.
  */
-function ExtendForm({ expiresAt, label, pending, error, onClose, onSubmit }: {
+function ExtendForm({ expiresAt, company, label, pending, error, onClose, onSubmit }: {
   expiresAt: string
+  company: boolean
   label?: string
   pending: boolean
   error: string
   onClose: () => void
-  onSubmit: (_day: string, _reason: string) => void
+  onSubmit: (_day: string, _reason: string, _serviceFailure: boolean) => void
 }) {
-  const [from] = useState(() => Math.max(Date.now(), new Date(expiresAt).getTime()))
+  const [from] = useState(() => Math.max(Date.now(), lastInstant(expiresAt)))
   const [day, setDay] = useState(() => new Date(from + 30 * DAY_MS).toISOString().slice(0, 10))
   const [reason, setReason] = useState('')
+  const [failure, setFailure] = useState(false)
   const first = useRef<HTMLInputElement>(null)
   const close = useRef(onClose)
   useEffect(() => { close.current = onClose })
@@ -161,25 +169,34 @@ function ExtendForm({ expiresAt, label, pending, error, onClose, onSubmit }: {
     <div role="dialog" aria-modal="true" aria-label="Prolonger un accès" className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40">
       <form
         className="w-full max-w-sm p-5 rounded-cx bg-white shadow-xl flex flex-col gap-3 text-left whitespace-normal"
-        onSubmit={e => { e.preventDefault(); onSubmit(day, reason) }}
+        onSubmit={e => { e.preventDefault(); onSubmit(day, reason, failure) }}
       >
         <div>
           <p className="text-base font-bold text-dark">Prolonger un accès</p>
           {label && <p className="text-xs text-cx-gray break-words">{label}</p>}
-          <p className="text-xs text-cx-gray">Fin actuelle : {new Date(expiresAt).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}</p>
+          <p className="text-xs text-cx-gray">Fin actuelle : {new Date(lastInstant(expiresAt)).toLocaleDateString('fr-FR', { timeZone: 'UTC' })}</p>
         </div>
         <label className="text-xs font-semibold text-cx-gray">
           Nouvelle date de fin
           <input
             ref={first} type="date" required value={day} onChange={e => setDay(e.target.value)} className={field}
-            min={new Date(new Date(expiresAt).getTime() + DAY_MS).toISOString().slice(0, 10)}
+            min={new Date(lastInstant(expiresAt) + DAY_MS).toISOString().slice(0, 10)}
           />
         </label>
         <label className="text-xs font-semibold text-cx-gray">
           Motif (conservé dans le journal)
           <input type="text" required minLength={5} maxLength={500} value={reason} onChange={e => setReason(e.target.value)} className={field} />
         </label>
-        <p className="text-xs text-cx-gray">30 jours de plus sont proposés. La progression et la commande ne changent pas.</p>
+        {company && (
+          <label className="flex items-start gap-2 text-xs text-dark">
+            <input type="checkbox" checked={failure} onChange={e => setFailure(e.target.checked)} className="mt-0.5" />
+            <span>Une panne du service a privé la personne de sa formation. Je la décris dans le motif : quand, combien de temps.</span>
+          </label>
+        )}
+        <p className="text-xs text-cx-gray">
+          30 jours de plus sont proposés. La progression et la commande ne changent pas.
+          {company && ' Accès d’entreprise : au-delà de six mois, seule une panne du service permet de prolonger. La fin prévue au contrat reste affichée sur la commande.'}
+        </p>
         {error && <p role="alert" className="text-xs text-red-600">{error}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} className="px-3 py-2 text-xs font-semibold rounded-md bg-light text-cx-gray hover:text-dark">

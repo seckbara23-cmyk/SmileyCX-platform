@@ -142,9 +142,13 @@ export function extendedExpiry(
   const current = new Date(currentExpiresAt)
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (!m || Number.isNaN(current.getTime())) return { ok: false, error: 'Date invalide. Rien n’a été modifié.' }
+  const chosen = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  if (chosen.toISOString().slice(0, 10) !== day) return { ok: false, error: 'Date invalide. Rien n’a été modifié.' }
+  // An access that ends at midnight has the day before as its last day (the end
+  // a company chose in its list). The day chosen here is a last day as well.
+  const atMidnight = current.getTime() % 86_400_000 === 0
   const next = new Date(current)
-  next.setUTCFullYear(Number(m[1]), Number(m[2]) - 1, Number(m[3]))
-  if (next.toISOString().slice(0, 10) !== day) return { ok: false, error: 'Date invalide. Rien n’a été modifié.' }
+  next.setUTCFullYear(chosen.getUTCFullYear(), chosen.getUTCMonth(), chosen.getUTCDate() + (atMidnight ? 1 : 0))
   if (next <= current) return { ok: false, error: 'La nouvelle date doit être après la date de fin actuelle. Rien n’a été modifié.' }
   if (next <= now) return { ok: false, error: 'La nouvelle date doit être dans le futur. Rien n’a été modifié.' }
   const from = Math.max(now.getTime(), current.getTime())
