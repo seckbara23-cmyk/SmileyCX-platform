@@ -196,6 +196,14 @@ describe('middleware redirect rules', () => {
       }
     })
 
+    it('« App »: an administrator opens the learner area on the same host', async () => {
+      asOwner()
+      const { middleware } = await import('@/middleware')
+      const res = await middleware(portalRequest('/dashboard'))
+      expect(res.status).toBe(200)              // served here: no redirect, no second sign-in
+      expect(rewrittenTo(res)).toBeNull()
+    })
+
     it('clean paths are NOT rewritten into /admin (they were never real routes)', async () => {
       asOwner()
       const { middleware } = await import('@/middleware')
