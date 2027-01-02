@@ -4,10 +4,7 @@ import { useState, useTransition, type FormEvent } from 'react'
 import { CheckCircle, ShieldOff, XCircle, Loader2, Search } from 'lucide-react'
 import { verifyCertificateNumber } from '@/app/actions/verify-certificate'
 import type { NumberVerification } from '@/lib/certificates/verification'
-
-function formatDateFR(dateStr: string) {
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' }).format(new Date(dateStr))
-}
+import { formatIssueDate } from '@/lib/certificates/issue-date'
 
 /** CX-RAPID-09 (CER-04) — the public « vérifier par numéro » field. */
 export default function VerifyByNumberForm() {
@@ -61,7 +58,7 @@ export default function VerifyByNumberForm() {
             <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
               {result.facts.holderName && (<><dt className="text-cx-gray">Titulaire</dt><dd className="font-semibold text-dark">{result.facts.holderName}</dd></>)}
               <dt className="text-cx-gray">Formation</dt><dd className="font-semibold text-dark">{result.facts.courseTitle ?? '—'}</dd>
-              <dt className="text-cx-gray">Délivré le</dt><dd className="text-dark">{result.facts.issuedAt ? formatDateFR(result.facts.issuedAt) : '—'}</dd>
+              <dt className="text-cx-gray">Délivré le</dt><dd className="text-dark">{result.facts.issuedAt ? formatIssueDate(result.facts.issuedAt) : '—'}</dd>
               <dt className="text-cx-gray">Numéro</dt><dd className="font-mono text-dark">{result.facts.certificateNumber}</dd>
               <dt className="text-cx-gray">Statut</dt><dd className="text-success-ink font-semibold">Valide</dd>
             </dl>

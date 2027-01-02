@@ -1,8 +1,8 @@
 /**
  * After the answers are sent, says in a sign and in words which choice was right
  * and which chosen one was wrong. The colours alone said it: nothing for a screen
- * reader, and little for someone who does not tell green from red. Same signs as
- * DragMatchQuestion.
+ * reader, and little for someone who does not tell green from red. Every kind of
+ * question uses it.
  */
 export default function AnswerOutcome({ correct, wrong }: { correct?: boolean; wrong?: boolean }) {
   if (!correct && !wrong) return null

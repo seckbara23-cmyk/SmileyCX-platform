@@ -7,14 +7,11 @@ import {
   evaluateCertificate,
   type CertificateVerificationRow,
 } from '@/lib/certificates/verification'
+import { formatIssueDate } from '@/lib/certificates/issue-date'
 
 export const metadata: Metadata = { title: 'Vérification de certificat — XP Client Academy' }
 
 interface Props { params: Promise<{ certificateId: string }> }
-
-function formatDateFR(dateStr: string) {
-  return new Intl.DateTimeFormat('fr-FR', { dateStyle: 'long' }).format(new Date(dateStr))
-}
 
 /**
  * CERT-SEC-01. The page uses the service-role client because the lookup is
@@ -88,7 +85,7 @@ export default async function VerifyCertificatePage({ params }: Props) {
                   <Calendar className="w-3.5 h-3.5" /> Date d&apos;émission
                 </div>
                 <p className="text-sm font-semibold text-dark">
-                  {result.facts.issuedAt ? formatDateFR(result.facts.issuedAt) : '—'}
+                  {result.facts.issuedAt ? formatIssueDate(result.facts.issuedAt) : '—'}
                 </p>
               </div>
               <div className="bg-light rounded-xl p-4">
