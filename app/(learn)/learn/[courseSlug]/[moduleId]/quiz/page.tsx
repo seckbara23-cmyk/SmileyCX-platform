@@ -465,13 +465,13 @@ export default function ModuleQuizPage() {
                                 className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border flex items-center gap-3 ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
                                   : isWrongOpt ? 'border-red-500/60 bg-red-500/10 text-red-400'
-                                  : isSelected ? 'border-primary bg-primary/20 text-white'
+                                  : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                                 }`}>
                                 <span className={`w-4 h-4 rounded border-2 shrink-0 flex items-center justify-center ${
-                                  isSelected ? 'bg-primary border-primary' : 'border-white/30'
+                                  isSelected ? 'bg-secondary border-secondary' : 'border-white/30'
                                 }`}>
-                                  {isSelected && <CheckCircle className="w-2.5 h-2.5 text-white" />}
+                                  {isSelected && <CheckCircle className="w-2.5 h-2.5 text-footer" />}
                                 </span>
                                 <span className="font-semibold mr-1">{OPTION_LABELS[oi]}.</span>{opt}
                               </button>
@@ -502,7 +502,7 @@ export default function ModuleQuizPage() {
                                 className={`flex-1 py-3 rounded-xl text-sm font-bold transition-colors border-2 ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
                                   : isWrongOpt ? 'border-red-500/60 bg-red-500/10 text-red-400'
-                                  : isSelected ? 'border-primary bg-primary/20 text-white'
+                                  : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30 hover:text-white disabled:cursor-default'
                                 }`}>
                                 {label}
@@ -546,7 +546,7 @@ export default function ModuleQuizPage() {
                                 className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
                                   : isWrongOpt ? 'border-red-500/60 bg-red-500/10 text-red-400'
-                                  : isSelected ? 'border-primary bg-primary/20 text-white'
+                                  : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                                 }`}>
                                 <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}
@@ -586,7 +586,7 @@ export default function ModuleQuizPage() {
                               className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border ${
                                 isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
                                 : isWrongOpt ? 'border-red-500/60 bg-red-500/10 text-red-400'
-                                : isSelected ? 'border-primary bg-primary/20 text-white'
+                                : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                 : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                               }`}>
                               <span className="font-semibold mr-1.5">{OPTION_LABELS[slot]}.</span>{opt}
