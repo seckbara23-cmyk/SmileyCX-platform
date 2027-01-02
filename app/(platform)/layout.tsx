@@ -13,7 +13,7 @@ export default async function PlatformLayout({ children }: { children: React.Rea
 
   return (
     <>
-      <Header />
+      <Header signedIn />
       <main className="pt-[72px] min-h-[calc(100vh-72px)]">{children}</main>
       <Footer />
     </>

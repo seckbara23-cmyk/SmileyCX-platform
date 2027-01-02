@@ -12,7 +12,7 @@ export default async function LearnLayout({ children }: { children: React.ReactN
 
   return (
     <>
-      <Header compact />
+      <Header compact signedIn />
       <main className="pt-[48px]">{children}</main>
     </>
   )

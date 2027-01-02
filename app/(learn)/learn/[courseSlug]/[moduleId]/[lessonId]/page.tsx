@@ -633,7 +633,7 @@ export default function LessonPlayerPage() {
           is not available right now", which is what it now says.
         */}
         <p className="text-sm">Cette formation est temporairement indisponible.</p>
-        <Link href="/courses" className="text-primary text-sm hover:underline">← Les formations</Link>
+        <Link href="/courses" className="text-secondary text-sm hover:underline">← Les formations</Link>
       </div>
     )
   }
