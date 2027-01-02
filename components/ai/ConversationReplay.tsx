@@ -36,7 +36,7 @@ export default function ConversationReplay({ turns, hints, personaName }: Props)
           return (
             <div key={t.turnIndex} className={t.speaker === 'learner' ? 'text-right' : 'text-left'}>
               <p className={`text-[10px] font-bold uppercase tracking-widest mb-0.5 ${
-                t.speaker === 'learner' ? 'text-primary/70' : 'text-white/40'
+                t.speaker === 'learner' ? 'text-secondary' : 'text-white/40'
               }`}>
                 {t.speaker === 'learner' ? 'Vous' : personaName}
               </p>
@@ -44,8 +44,8 @@ export default function ConversationReplay({ turns, hints, personaName }: Props)
               <p className={`inline-block text-sm leading-relaxed px-3.5 py-2 rounded-2xl text-left ${
                 t.speaker === 'learner'
                   ? highlighted
-                    ? 'bg-primary/15 text-white/90 ring-1 ring-primary/40'
-                    : 'bg-primary/15 text-white/90'
+                    ? 'bg-secondary/15 text-white/90 ring-1 ring-secondary/40'
+                    : 'bg-secondary/15 text-white/90'
                   : 'bg-white/[0.05] text-white/80'
               }`}>
                 {t.transcript}

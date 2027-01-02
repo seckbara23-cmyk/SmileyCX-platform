@@ -28,7 +28,7 @@ interface Props {
 const ANNOTATION_STYLE = {
   positive:    { border: 'border-success/30',    bg: 'bg-success/[0.08]',    Icon: ThumbsUp,      icon: 'text-success' },
   warning:     { border: 'border-amber-500/30',  bg: 'bg-amber-500/[0.08]',  Icon: AlertTriangle, icon: 'text-amber-300' },
-  improvement: { border: 'border-primary/30',    bg: 'bg-primary/[0.08]',    Icon: Lightbulb,     icon: 'text-primary' },
+  improvement: { border: 'border-secondary/30',  bg: 'bg-secondary/[0.08]',  Icon: Lightbulb,     icon: 'text-secondary' },
 } as const
 
 /**
@@ -44,7 +44,7 @@ export default function ClaudeCoachReport({ report, turns, personaName, onRetry 
 
       {/* Header */}
       <div className="flex items-center gap-2 text-white/80">
-        <Sparkles className="w-4 h-4 text-primary" aria-hidden />
+        <Sparkles className="w-4 h-4 text-secondary" aria-hidden />
         <p className="text-sm font-semibold">Analyse IA de votre coach</p>
       </div>
 
@@ -106,8 +106,8 @@ export default function ClaudeCoachReport({ report, turns, personaName, onRetry 
       </div>
 
       {/* Improvement plan */}
-      <div className="px-4 py-3.5 rounded-xl bg-primary/[0.06] border border-primary/25">
-        <p className="text-[11px] font-bold text-primary uppercase tracking-widest mb-2 flex items-center gap-1.5">
+      <div className="px-4 py-3.5 rounded-xl bg-secondary/[0.06] border border-secondary/25">
+        <p className="text-[11px] font-bold text-secondary uppercase tracking-widest mb-2 flex items-center gap-1.5">
           <Target className="w-3.5 h-3.5" aria-hidden /> Votre plan de progression
         </p>
         <p className="text-[13px] text-white/80 leading-relaxed mb-2">
@@ -129,13 +129,13 @@ export default function ClaudeCoachReport({ report, turns, personaName, onRetry 
             return (
               <div key={t.turnIndex} className={t.speaker === 'learner' ? 'text-right' : 'text-left'}>
                 <p className={`text-[10px] font-bold uppercase tracking-widest mb-0.5 ${
-                  t.speaker === 'learner' ? 'text-primary/70' : 'text-white/40'
+                  t.speaker === 'learner' ? 'text-secondary' : 'text-white/40'
                 }`}>
                   {t.speaker === 'learner' ? 'Vous' : personaName}
                 </p>
                 <p className={`inline-block text-sm leading-relaxed px-3.5 py-2 rounded-2xl text-left ${
                   t.speaker === 'learner'
-                    ? ann ? 'bg-primary/15 text-white/90 ring-1 ring-primary/40' : 'bg-primary/15 text-white/90'
+                    ? ann ? 'bg-secondary/15 text-white/90 ring-1 ring-secondary/40' : 'bg-secondary/15 text-white/90'
                     : 'bg-white/[0.05] text-white/80'
                 }`}>
                   {t.transcript}

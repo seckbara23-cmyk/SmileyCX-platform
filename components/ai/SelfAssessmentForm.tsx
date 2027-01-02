@@ -43,7 +43,7 @@ export default function SelfAssessmentForm({ questions, submitting, onSubmit }: 
                     aria-pressed={active}
                     className={`px-3 py-2.5 rounded-xl text-xs font-semibold border transition-all ${
                       active
-                        ? 'bg-primary/20 border-primary text-white'
+                        ? 'bg-secondary/20 border-secondary text-white'
                         : 'bg-white/[0.03] border-white/10 text-white/60 hover:bg-white/[0.06] hover:text-white/80'
                     }`}
                   >
@@ -58,7 +58,7 @@ export default function SelfAssessmentForm({ questions, submitting, onSubmit }: 
               onChange={e => setAnswer(q.id, e.target.value)}
               rows={3}
               placeholder="Votre réponse…"
-              className="w-full px-3.5 py-3 rounded-xl bg-white/[0.03] border border-white/10 text-sm text-white/90 placeholder:text-white/25 focus:border-primary focus:outline-none transition-colors resize-y"
+              className="w-full px-3.5 py-3 rounded-xl bg-white/[0.03] border border-white/10 text-sm text-white/90 placeholder:text-white/25 focus:border-secondary focus:outline-none transition-colors resize-y"
             />
           )}
         </div>

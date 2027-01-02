@@ -98,7 +98,7 @@ export default function CoachDebrief({ sessionId, anonId, personaName, onRetry, 
   if (isPending) {
     return (
       <div className="flex items-center gap-2.5 text-sm text-white/60 py-8">
-        <Loader2 className="w-4 h-4 animate-spin text-primary" aria-hidden />
+        <Loader2 className="w-4 h-4 animate-spin text-secondary" aria-hidden />
         Analyse IA de votre conversation…
       </div>
     )
@@ -108,7 +108,7 @@ export default function CoachDebrief({ sessionId, anonId, personaName, onRetry, 
   return (
     <div className="flex flex-col gap-7">
       <div className="flex items-center gap-2 text-white/80">
-        <GraduationCap className="w-4 h-4 text-primary" aria-hidden />
+        <GraduationCap className="w-4 h-4 text-secondary" aria-hidden />
         <p className="text-sm font-semibold">Le bilan de votre coach</p>
       </div>
 

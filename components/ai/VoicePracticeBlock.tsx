@@ -179,7 +179,7 @@ export default function VoicePracticeBlock({ scenario, pilotMode }: Props) {
 
       {/* Section header */}
       <div className="flex items-center gap-2.5 mb-4">
-        <div className="w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center">
+        <div className="w-7 h-7 rounded-lg bg-secondary/20 flex items-center justify-center">
           <Mic className="w-4 h-4 text-white/80" />
         </div>
         <div>

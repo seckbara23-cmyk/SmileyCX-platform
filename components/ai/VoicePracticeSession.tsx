@@ -519,7 +519,7 @@ export default function VoicePracticeSession({
               </p>
               <p className={`inline-block text-sm leading-relaxed px-3.5 py-2 rounded-2xl ${
                 l.speaker === 'learner'
-                  ? 'bg-primary/15 text-white/90'
+                  ? 'bg-secondary/15 text-white/90'
                   : 'bg-white/[0.05] text-white/80'
               }`}>
                 {l.text}
