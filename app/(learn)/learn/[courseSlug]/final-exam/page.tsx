@@ -318,6 +318,15 @@ export default function FinalExamPage() {
                 </div>
               )}
 
+              {/* The server never sends the key of a final exam (restrictedFeedback). Without it a
+                  choice is neither right nor wrong: every chosen answer used to turn red here,
+                  even for a learner with 100 %. Say why nothing is marked. */}
+              {submitted && submissionResult?.restrictedFeedback && (
+                <p className="mb-6 text-sm text-white/70">
+                  Vos réponses sont enregistrées. La correction question par question n’est pas affichée, pour que l’examen garde sa valeur.
+                </p>
+              )}
+
               {!noTriesLeft && <div className="flex flex-col gap-6">
                 {orderQuestions(questions, true, shuffleSeed).map((q, qi) => {
                   const qType = q.question_type
@@ -353,7 +362,7 @@ export default function FinalExamPage() {
                           {opts.map((opt, oi) => {
                             const isSelected   = selected.includes(oi)
                             const isCorrectOpt = submitted && maCorrect?.includes(oi)
-                            const isWrongOpt   = submitted && isSelected && !maCorrect?.includes(oi)
+                            const isWrongOpt   = submitted && isSelected && !!maCorrect && !maCorrect.includes(oi)
                             return (
                               <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => {
@@ -394,7 +403,7 @@ export default function FinalExamPage() {
                           {['Vrai', 'Faux'].map((label, oi) => {
                             const isSelected   = answers[q.id] === oi
                             const isCorrectOpt = submitted && oi === serverCorrect
-                            const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
+                            const isWrongOpt   = submitted && isSelected && serverCorrect !== undefined && oi !== serverCorrect
                             return (
                               <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
@@ -438,7 +447,7 @@ export default function FinalExamPage() {
                           {opts.map((opt, oi) => {
                             const isSelected   = answers[q.id] === oi
                             const isCorrectOpt = submitted && oi === serverCorrect
-                            const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
+                            const isWrongOpt   = submitted && isSelected && serverCorrect !== undefined && oi !== serverCorrect
                             return (
                               <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
@@ -470,7 +479,7 @@ export default function FinalExamPage() {
                         {opts.map((opt, oi) => {
                           const isSelected   = answers[q.id] === oi
                           const isCorrectOpt = submitted && oi === serverCorrect
-                          const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
+                          const isWrongOpt   = submitted && isSelected && serverCorrect !== undefined && oi !== serverCorrect
                           return (
                             <button key={oi} disabled={submitted} aria-pressed={isSelected}
                               onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}

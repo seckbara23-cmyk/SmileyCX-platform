@@ -455,7 +455,7 @@ export default function ModuleQuizPage() {
                           {opts.map((opt, oi) => {
                             const isSelected    = selected.includes(oi)
                             const isCorrectOpt  = submitted && maCorrect?.includes(oi)
-                            const isWrongOpt    = submitted && isSelected && !maCorrect?.includes(oi)
+                            const isWrongOpt    = submitted && isSelected && !!maCorrect && !maCorrect.includes(oi)
                             return (
                               <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => {
@@ -496,7 +496,7 @@ export default function ModuleQuizPage() {
                           {['Vrai', 'Faux'].map((label, oi) => {
                             const isSelected   = answers[q.id] === oi
                             const isCorrectOpt = submitted && oi === serverCorrect
-                            const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
+                            const isWrongOpt   = submitted && isSelected && serverCorrect !== undefined && oi !== serverCorrect
                             return (
                               <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
@@ -540,7 +540,7 @@ export default function ModuleQuizPage() {
                           {opts.map((opt, oi) => {
                             const isSelected   = answers[q.id] === oi
                             const isCorrectOpt = submitted && oi === serverCorrect
-                            const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
+                            const isWrongOpt   = submitted && isSelected && serverCorrect !== undefined && oi !== serverCorrect
                             return (
                               <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
@@ -580,7 +580,7 @@ export default function ModuleQuizPage() {
                         {opts.map(({ originalIndex: oi, text: opt }, slot) => {
                           const isSelected   = answers[q.id] === oi
                           const isCorrectOpt = submitted && oi === serverCorrect
-                          const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
+                          const isWrongOpt   = submitted && isSelected && serverCorrect !== undefined && oi !== serverCorrect
                           return (
                             <button key={oi} disabled={submitted} aria-pressed={isSelected}
                               onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}

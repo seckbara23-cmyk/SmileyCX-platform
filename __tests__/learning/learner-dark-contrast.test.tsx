@@ -124,7 +124,8 @@ describe('the answers of a quiz and of the final exam, without relying on colour
       }
       // Nothing tells the right answer before the server has corrected the answers.
       expect(src(f).match(/isCorrectOpt\s*= submitted && /g)?.length, f).toBe(4)
-      expect(src(f).match(/isWrongOpt\s*= submitted && /g)?.length, f).toBe(4)
+      // And nothing is called wrong when the server kept the key to itself (final exam).
+      expect(src(f).match(/isWrongOpt\s*= submitted && isSelected && (?:serverCorrect !== undefined|!!maCorrect) && /g)?.length, f).toBe(4)
     }
   })
 
