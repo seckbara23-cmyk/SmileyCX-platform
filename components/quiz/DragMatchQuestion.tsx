@@ -108,7 +108,7 @@ function CategoryZone({
       ref={setNodeRef}
       className={`min-w-[140px] flex-1 min-h-[90px] rounded-xl border-2 p-3 transition-colors ${
         isOver
-          ? 'border-primary bg-primary/15'
+          ? 'border-secondary bg-secondary/15'
           : 'border-white/20 bg-white/5'
       }`}
     >

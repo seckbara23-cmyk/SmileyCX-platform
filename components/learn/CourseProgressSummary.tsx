@@ -60,7 +60,7 @@ export default function CourseProgressSummary({
         aria-label="Progression des leçons"
       >
         <div
-          className="h-full bg-primary rounded-full transition-[width] duration-700 ease-out"
+          className={cn('h-full rounded-full transition-[width] duration-700 ease-out', dark ? 'bg-success' : 'bg-primary')}
           style={{ width: `${p.lessons.percent}%` }}
         />
       </div>
