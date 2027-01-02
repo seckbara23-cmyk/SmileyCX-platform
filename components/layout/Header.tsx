@@ -32,12 +32,18 @@ const ROUTE_LINKS = [
   // XP-LAUNCH-FINAL-08 (requirements V4 §13): pathways configured but hidden at launch.
   .filter(l => PUBLIC_PATHWAYS_VISIBLE || (l.href !== '/parcours' && l.href !== '/secteurs'))
 
-export default function Header({ compact = false }: { compact?: boolean }) {
+/**
+ * `signedIn`: the page is only served to a signed-in visitor. Their name is read
+ * in the browser, a moment after the page shows; until then the header must not
+ * offer « Se connecter » to somebody who is already in.
+ */
+export default function Header({ compact = false, signedIn = false }: { compact?: boolean; signedIn?: boolean }) {
   const [scrolled,      setScrolled]      = useState(false)
   const [menuOpen,      setMenuOpen]      = useState(false)
   const [dropOpen,      setDropOpen]      = useState(false)
   const [activeSection, setActiveSection] = useState('accueil')
   const [profile,       setProfile]       = useState<Profile | null>(null)
+  const [waiting,       setWaiting]       = useState(signedIn)
   const dropRef  = useRef<HTMLDivElement>(null)
   const pathname = usePathname()
   const supabase = createClient()
@@ -68,16 +74,16 @@ export default function Header({ compact = false }: { compact?: boolean }) {
 
   // Auth state
   useEffect(() => {
+    const answered = (p: Profile | null) => { setProfile(p); setWaiting(false) }
     supabase.auth.getUser().then(({ data: { user } }) => {
-      if (user) {
-        supabase.from('profiles').select('*').eq('id', user.id).single()
-          .then(({ data }) => setProfile(data))
-      }
+      if (!user) { setWaiting(false); return }
+      supabase.from('profiles').select('*').eq('id', user.id).single()
+        .then(({ data }) => answered(data))
     })
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_e, session) => {
-      if (!session) { setProfile(null); return }
+      if (!session) { answered(null); return }
       supabase.from('profiles').select('*').eq('id', session.user.id).single()
-        .then(({ data }) => setProfile(data))
+        .then(({ data }) => answered(data))
     })
     return () => subscription.unsubscribe()
   }, [supabase])
@@ -230,6 +236,8 @@ export default function Header({ compact = false }: { compact?: boolean }) {
                   </div>
                 )}
               </div>
+            ) : waiting ? (
+              <div aria-hidden data-testid="account-pending" className="h-10 w-10 lg:w-36 rounded-lg bg-black/[0.04]" />
             ) : PILOT_MODE ? (
               /* XP-BRAND-01 §11: account access, not a commercial CTA. */
               <Link
@@ -314,7 +322,7 @@ export default function Header({ compact = false }: { compact?: boolean }) {
                 Se déconnecter
               </button>
             </>
-          ) : PILOT_MODE ? (
+          ) : waiting ? null : PILOT_MODE ? (
             <Link
               href="/login"
               onClick={() => setMenuOpen(false)}

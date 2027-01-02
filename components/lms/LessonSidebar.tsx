@@ -77,6 +77,9 @@ export default function LessonSidebar({
   })
   const totalLessons = progression.lessons.total
 
+  // On this dark menu: green for what is done, orange for where you are. The
+  // navy of the charter is for light grounds; here it cannot be seen.
+
   // ── Shared lesson-link renderer (used by both the standalone section and the
   //    numbered modules) ─────────────────────────────────────────────────────
   function renderLessonLink(les: SidebarLessonRow, moduleId: string) {
@@ -90,17 +93,17 @@ export default function LessonSidebar({
         className={cn(
           'flex items-start gap-3 mx-2.5 px-3.5 py-3 rounded-lg transition-all duration-150 border-l-2',
           isActive
-            ? 'bg-primary/[0.12] border-primary'
+            ? 'bg-secondary/[0.12] border-secondary'
             : 'border-transparent hover:bg-white/[0.06] hover:border-white/20'
         )}
       >
         {/* State indicator */}
         {isDone ? (
-          <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center shrink-0 mt-0.5">
+          <div className="w-5 h-5 rounded-full bg-success flex items-center justify-center shrink-0 mt-0.5">
             <Check className="w-3 h-3 text-white" strokeWidth={3} />
           </div>
         ) : isActive ? (
-          <div className="w-5 h-5 rounded-full border-2 border-primary bg-primary/20 ring-2 ring-primary/20 shrink-0 mt-0.5" />
+          <div className="w-5 h-5 rounded-full border-2 border-secondary bg-secondary/20 ring-2 ring-secondary/20 shrink-0 mt-0.5" />
         ) : (
           <div className="w-5 h-5 rounded-full border-2 border-white/35 shrink-0 mt-0.5" />
         )}
@@ -132,7 +135,7 @@ export default function LessonSidebar({
         onClick={onClose}
         className="flex items-start gap-3 ml-10 mr-2.5 px-3.5 py-2 rounded-lg border-l-2 border-transparent hover:bg-white/[0.06] hover:border-white/20 transition-all duration-150"
       >
-        <ClipboardList className={cn('w-4 h-4 shrink-0 mt-0.5', done ? 'text-primary' : 'text-white/60')} aria-hidden />
+        <ClipboardList className={cn('w-4 h-4 shrink-0 mt-0.5', done ? 'text-success' : 'text-white/60')} aria-hidden />
         <span className="leading-snug text-sm text-white/85">
           Exercice : {q.title}{done && <span className="sr-only"> (déjà fait)</span>}
         </span>
@@ -258,7 +261,7 @@ export default function LessonSidebar({
                     >
                       {/* 3-state indicator matching lessons */}
                       {isValidated ? (
-                        <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center shrink-0">
+                        <div className="w-5 h-5 rounded-full bg-success flex items-center justify-center shrink-0">
                           <Check className="w-3 h-3 text-white" strokeWidth={3} />
                         </div>
                       ) : isQuizActive ? (
@@ -299,7 +302,7 @@ export default function LessonSidebar({
                 )}
               >
                 {finalExamPassed ? (
-                  <div className="w-5 h-5 rounded-full bg-primary flex items-center justify-center shrink-0">
+                  <div className="w-5 h-5 rounded-full bg-success flex items-center justify-center shrink-0">
                     <Check className="w-3 h-3 text-white" strokeWidth={3} />
                   </div>
                 ) : isFinalExamActive ? (

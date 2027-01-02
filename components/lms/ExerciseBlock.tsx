@@ -84,8 +84,8 @@ export default function ExerciseBlock({ exercise }: Props) {
 
       {/* Section header */}
       <div className="flex items-center gap-2.5 mb-4">
-        <div className="w-7 h-7 rounded-lg bg-primary/20 flex items-center justify-center">
-          <Dumbbell className="w-4 h-4 text-primary" />
+        <div className="w-7 h-7 rounded-lg bg-secondary/20 flex items-center justify-center">
+          <Dumbbell className="w-4 h-4 text-secondary" />
         </div>
         <div>
           <p className="text-[11px] font-bold text-white/40 uppercase tracking-widest">Exercice pratique</p>
