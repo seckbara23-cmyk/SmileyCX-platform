@@ -31,6 +31,7 @@ vi.mock('@/lib/pilot', async orig => ({ ...(await orig<object>()), PILOT_MODE: t
 
 import Header from '@/components/layout/Header'
 import LessonSidebar from '@/components/lms/LessonSidebar'
+import AnswerOutcome from '@/components/quiz/AnswerOutcome'
 
 const ROOT = join(__dirname, '../..')
 const src = (p: string) => readFileSync(join(ROOT, p), 'utf8')
@@ -107,5 +108,41 @@ describe('the header of a page for signed-in people', () => {
     expect(src('app/(platform)/layout.tsx')).toContain('<Header signedIn />')
     expect(src('app/(learn)/layout.tsx')).toContain('<Header compact signedIn />')
     for (const f of ['app/(public)/layout.tsx', 'app/page.tsx', 'app/payment/layout.tsx', 'app/not-found.tsx']) expect(src(f), f).not.toContain('signedIn')
+  })
+})
+
+describe('the answers of a quiz and of the final exam, without relying on colour', () => {
+  const PAGES = ['app/(learn)/learn/[courseSlug]/[moduleId]/quiz/page.tsx', 'app/(learn)/learn/[courseSlug]/final-exam/page.tsx']
+
+  it('every choice says whether it is chosen, and every kind of question says which choice was right', () => {
+    for (const f of PAGES) {
+      const choices = src(f).split('<button key={oi}').slice(1).map(b => b.slice(0, b.indexOf('</button>')))
+      expect(choices.length, f).toBe(4)
+      for (const c of choices) {
+        expect(c, f).toContain('aria-pressed={isSelected}')
+        expect(c, f).toContain('<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />')
+      }
+      // Nothing tells the right answer before the server has corrected the answers.
+      expect(src(f).match(/isCorrectOpt\s*= submitted && /g)?.length, f).toBe(4)
+      // And nothing is called wrong when the server kept the key to itself (final exam).
+      expect(src(f).match(/isWrongOpt\s*= submitted && isSelected && (?:serverCorrect !== undefined|!!maCorrect) && /g)?.length, f).toBe(4)
+    }
+  })
+
+  it('the sign and the words: right, wrong, and nothing for the others', () => {
+    const { container, rerender } = render(<AnswerOutcome correct wrong={false} />)
+    expect(container.textContent).toBe('✓ Bonne réponse')
+    rerender(<AnswerOutcome correct={false} wrong />)
+    expect(container.textContent).toBe('✗ Votre réponse, incorrecte')
+    rerender(<AnswerOutcome correct={undefined} wrong={false} />)
+    expect(container.innerHTML).toBe('')
+  })
+
+  it('no sentence is too faint to read: 4.5:1 or more on the dark pages', () => {
+    const white = (alpha: number) => '#' + [1, 3, 5].map(i => Math.round(255 * alpha + parseInt(MENU.slice(i, i + 2), 16) * (1 - alpha)).toString(16).padStart(2, '0')).join('')
+    expect(ratio(white(0.3), MENU)).toBeLessThan(4.5)
+    expect(ratio(white(0.5), MENU)).toBeGreaterThan(4.5)
+    for (const f of [...PAGES, 'components/lms/ExerciseBlock.tsx', 'components/lms/LessonSidebar.tsx', 'components/quiz/DragMatchQuestion.tsx'])
+      for (const [line] of src(f).matchAll(/<(?:p|span)[^>]*text-white\/(?:\d|[1-4]\d)\b[^\n]*/g)) expect(line, f).toMatch(/select-none">·</)
   })
 })

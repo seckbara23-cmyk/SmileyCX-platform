@@ -180,7 +180,7 @@ export default function DragMatchQuestion({
     <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
       {/* Instructions */}
       {!submitted && (
-        <p className="text-xs text-white/40 mb-3">
+        <p className="text-xs text-white/60 mb-3">
           Faites glisser chaque élément dans la catégorie correcte.
         </p>
       )}
@@ -210,7 +210,7 @@ export default function DragMatchQuestion({
             : 'border-white/10 bg-transparent'
         }`}
       >
-        <p className="text-[11px] text-white/30 mb-2">Éléments à placer</p>
+        <p className="text-[11px] text-white/60 mb-2">Éléments à placer</p>
         <div className="flex flex-wrap gap-2">
           {unplaced.map(item => (
             <DraggableItem
@@ -221,7 +221,7 @@ export default function DragMatchQuestion({
             />
           ))}
           {unplaced.length === 0 && !submitted && (
-            <p className="text-xs text-white/25 italic">
+            <p className="text-xs text-white/60 italic">
               Tous les éléments ont été placés — faites-les glisser ici pour annuler.
             </p>
           )}
@@ -231,7 +231,7 @@ export default function DragMatchQuestion({
       {/* Mobile dropdown fallback — shown on small screens alongside drag */}
       {!submitted && (
         <div className="mt-4 space-y-2 sm:hidden">
-          <p className="text-[11px] text-white/40">
+          <p className="text-[11px] text-white/60">
             Sur mobile, vous pouvez aussi utiliser les menus :
           </p>
           {items.map(item => (

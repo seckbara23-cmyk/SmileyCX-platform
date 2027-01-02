@@ -183,7 +183,7 @@ export default function LessonSidebar({
           )}
 
           {pilotMode && totalLessons === 0 && (
-            <p className="text-[10px] text-white/30 mt-2 leading-tight">
+            <p className="text-[10px] text-white/60 mt-2 leading-tight">
               Explorez librement toutes les leçons.
             </p>
           )}
