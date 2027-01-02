@@ -8,6 +8,7 @@ import { useParams, useRouter } from 'next/navigation'
 import { finalExamAllowance, submitQuizAnswers } from '@/app/actions/quiz'
 import type { QuizSubmitResult } from '@/app/actions/quiz'
 import DragMatchQuestion, { type DragMatchOptions } from '@/components/quiz/DragMatchQuestion'
+import AnswerOutcome from '@/components/quiz/AnswerOutcome'
 import { orderQuestions, newAttemptSeed } from '@/lib/quiz/presentation'
 import { certificateExamThreshold, attemptMeetsThreshold } from '@/lib/certificates/eligibility'
 import { FINAL_EXAM_MAX_ATTEMPTS } from '@/lib/learn/exam-attempts'
@@ -225,7 +226,7 @@ export default function FinalExamPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/40 gap-3">
+      <div className="flex items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/60 gap-3">
         <Loader2 className="w-5 h-5 animate-spin" />
         <span className="text-sm">Chargement de l&apos;examen…</span>
       </div>
@@ -273,7 +274,7 @@ export default function FinalExamPage() {
 
           {!quiz || questions.length === 0 ? (
             <div className="text-center py-20">
-              <p className="text-white/40 text-sm italic mb-6">Aucun examen final disponible pour cette formation.</p>
+              <p className="text-white/60 text-sm italic mb-6">Aucun examen final disponible pour cette formation.</p>
               <Link href={backHref}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 text-white text-sm rounded-lg hover:bg-white/15 transition-colors">
                 <ChevronLeft className="w-4 h-4" /> Retour aux leçons
@@ -347,14 +348,14 @@ export default function FinalExamPage() {
                     return (
                       <div key={q.id}>
                         <p className="text-sm font-semibold text-white mb-1">{qi + 1}. {q.question}</p>
-                        <p className="text-xs text-white/40 mb-3 italic">Plusieurs réponses possibles</p>
+                        <p className="text-xs text-white/60 mb-3 italic">Plusieurs réponses possibles</p>
                         <div className="flex flex-col gap-2">
                           {opts.map((opt, oi) => {
                             const isSelected   = selected.includes(oi)
                             const isCorrectOpt = submitted && maCorrect?.includes(oi)
                             const isWrongOpt   = submitted && isSelected && !maCorrect?.includes(oi)
                             return (
-                              <button key={oi} disabled={submitted}
+                              <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => {
                                   const curr = (answers[q.id] as number[]) ?? []
                                   const next = curr.includes(oi) ? curr.filter(x => x !== oi) : [...curr, oi]
@@ -371,7 +372,7 @@ export default function FinalExamPage() {
                                 }`}>
                                   {isSelected && <CheckCircle className="w-2.5 h-2.5 text-white" />}
                                 </span>
-                                <span className="font-semibold mr-1">{OPTION_LABELS[oi]}.</span>{opt}
+                                <span className="font-semibold mr-1">{OPTION_LABELS[oi]}.</span>{opt}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                               </button>
                             )
                           })}
@@ -395,7 +396,7 @@ export default function FinalExamPage() {
                             const isCorrectOpt = submitted && oi === serverCorrect
                             const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
                             return (
-                              <button key={oi} disabled={submitted}
+                              <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
                                 className={`flex-1 py-3 rounded-xl text-sm font-bold transition-colors border-2 ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
@@ -403,7 +404,7 @@ export default function FinalExamPage() {
                                   : isSelected ? 'border-amber-500 bg-amber-500/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30 hover:text-white disabled:cursor-default'
                                 }`}>
-                                {label}
+                                {label}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                               </button>
                             )
                           })}
@@ -439,7 +440,7 @@ export default function FinalExamPage() {
                             const isCorrectOpt = submitted && oi === serverCorrect
                             const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
                             return (
-                              <button key={oi} disabled={submitted}
+                              <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
                                 className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
@@ -447,7 +448,7 @@ export default function FinalExamPage() {
                                   : isSelected ? 'border-amber-500 bg-amber-500/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                                 }`}>
-                                <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}
+                                <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                               </button>
                             )
                           })}
@@ -471,7 +472,7 @@ export default function FinalExamPage() {
                           const isCorrectOpt = submitted && oi === serverCorrect
                           const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
                           return (
-                            <button key={oi} disabled={submitted}
+                            <button key={oi} disabled={submitted} aria-pressed={isSelected}
                               onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
                               className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border ${
                                 isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
@@ -479,7 +480,7 @@ export default function FinalExamPage() {
                                 : isSelected ? 'border-amber-500 bg-amber-500/20 text-white'
                                 : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                               }`}>
-                              <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}
+                              <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                             </button>
                           )
                         })}

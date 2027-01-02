@@ -88,7 +88,7 @@ export default function ExerciseBlock({ exercise }: Props) {
           <Dumbbell className="w-4 h-4 text-secondary" />
         </div>
         <div>
-          <p className="text-[11px] font-bold text-white/40 uppercase tracking-widest">Exercice pratique</p>
+          <p className="text-[11px] font-bold text-white/60 uppercase tracking-widest">Exercice pratique</p>
           <h3 className="text-base font-bold text-white leading-snug">{exercise.title}</h3>
         </div>
       </div>
@@ -111,7 +111,7 @@ export default function ExerciseBlock({ exercise }: Props) {
       {submitted && submitError && (
         <div className="mt-4 px-4 py-3 rounded-xl border bg-red-500/10 border-red-500/30">
           <p className="text-sm font-semibold text-white">{submitError}</p>
-          <p className="text-xs text-white/40 mt-0.5">Réessayez dans un instant.</p>
+          <p className="text-xs text-white/60 mt-0.5">Réessayez dans un instant.</p>
         </div>
       )}
 
@@ -132,7 +132,7 @@ export default function ExerciseBlock({ exercise }: Props) {
               {result.correct} / {result.total} correct{result.correct > 1 ? 's' : ''}
               <span className="font-normal text-white/50 ml-2">({result.score}%)</span>
             </p>
-            <p className="text-xs text-white/40 mt-0.5">
+            <p className="text-xs text-white/60 mt-0.5">
               {result.score === 100
                 ? 'Parfait ! Vous maîtrisez ce contenu.'
                 : result.score >= 60
@@ -163,7 +163,7 @@ export default function ExerciseBlock({ exercise }: Props) {
           </button>
         )}
         {!submitted && !allPlaced && (
-          <span className="text-xs text-white/30">
+          <span className="text-xs text-white/60">
             Placez tous les éléments pour valider
           </span>
         )}

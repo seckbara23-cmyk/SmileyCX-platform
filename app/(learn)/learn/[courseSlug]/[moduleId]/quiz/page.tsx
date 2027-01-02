@@ -9,6 +9,7 @@ import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { submitQuizAnswers } from '@/app/actions/quiz'
 import type { QuizSubmitResult } from '@/app/actions/quiz'
 import DragMatchQuestion, { type DragMatchOptions } from '@/components/quiz/DragMatchQuestion'
+import AnswerOutcome from '@/components/quiz/AnswerOutcome'
 
 const OPTION_LABELS = ['A', 'B', 'C', 'D']
 const MIN_PASS      = 80
@@ -307,7 +308,7 @@ export default function ModuleQuizPage() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/40 gap-3">
+      <div className="flex items-center justify-center h-[calc(100vh-48px)] bg-[#0f1117] text-white/60 gap-3">
         <Loader2 className="w-5 h-5 animate-spin" />
         <span className="text-sm">Chargement du quiz…</span>
       </div>
@@ -383,7 +384,7 @@ export default function ModuleQuizPage() {
 
           {!quiz || questions.length === 0 ? (
             <div className="text-center py-20">
-              <p className="text-white/40 text-sm italic mb-6">Aucun quiz disponible pour ce module.</p>
+              <p className="text-white/60 text-sm italic mb-6">Aucun quiz disponible pour ce module.</p>
               <Link href={backHref}
                 className="inline-flex items-center gap-2 px-5 py-2.5 bg-white/10 text-white text-sm rounded-lg hover:bg-white/15 transition-colors">
                 <ChevronLeft className="w-4 h-4" /> Retour aux le&ccedil;ons
@@ -449,14 +450,14 @@ export default function ModuleQuizPage() {
                     return (
                       <div key={q.id}>
                         <p className="text-sm font-semibold text-white mb-1">{qi + 1}. {q.question}</p>
-                        <p className="text-xs text-white/40 mb-3 italic">Plusieurs réponses possibles</p>
+                        <p className="text-xs text-white/60 mb-3 italic">Plusieurs réponses possibles</p>
                         <div className="flex flex-col gap-2">
                           {opts.map((opt, oi) => {
                             const isSelected    = selected.includes(oi)
                             const isCorrectOpt  = submitted && maCorrect?.includes(oi)
                             const isWrongOpt    = submitted && isSelected && !maCorrect?.includes(oi)
                             return (
-                              <button key={oi} disabled={submitted}
+                              <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => {
                                   const curr = (answers[q.id] as number[]) ?? []
                                   const next = curr.includes(oi) ? curr.filter(x => x !== oi) : [...curr, oi]
@@ -473,7 +474,7 @@ export default function ModuleQuizPage() {
                                 }`}>
                                   {isSelected && <CheckCircle className="w-2.5 h-2.5 text-footer" />}
                                 </span>
-                                <span className="font-semibold mr-1">{OPTION_LABELS[oi]}.</span>{opt}
+                                <span className="font-semibold mr-1">{OPTION_LABELS[oi]}.</span>{opt}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                               </button>
                             )
                           })}
@@ -497,7 +498,7 @@ export default function ModuleQuizPage() {
                             const isCorrectOpt = submitted && oi === serverCorrect
                             const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
                             return (
-                              <button key={oi} disabled={submitted}
+                              <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
                                 className={`flex-1 py-3 rounded-xl text-sm font-bold transition-colors border-2 ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
@@ -505,7 +506,7 @@ export default function ModuleQuizPage() {
                                   : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/60 hover:border-white/30 hover:text-white disabled:cursor-default'
                                 }`}>
-                                {label}
+                                {label}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                               </button>
                             )
                           })}
@@ -541,7 +542,7 @@ export default function ModuleQuizPage() {
                             const isCorrectOpt = submitted && oi === serverCorrect
                             const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
                             return (
-                              <button key={oi} disabled={submitted}
+                              <button key={oi} disabled={submitted} aria-pressed={isSelected}
                                 onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
                                 className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border ${
                                   isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
@@ -549,7 +550,7 @@ export default function ModuleQuizPage() {
                                   : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                   : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                                 }`}>
-                                <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}
+                                <span className="font-semibold mr-1.5">{OPTION_LABELS[oi]}.</span>{opt}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                               </button>
                             )
                           })}
@@ -581,7 +582,7 @@ export default function ModuleQuizPage() {
                           const isCorrectOpt = submitted && oi === serverCorrect
                           const isWrongOpt   = submitted && isSelected && oi !== serverCorrect
                           return (
-                            <button key={oi} disabled={submitted}
+                            <button key={oi} disabled={submitted} aria-pressed={isSelected}
                               onClick={() => setAnswers(a => ({ ...a, [q.id]: oi }))}
                               className={`text-left px-4 py-2.5 rounded-lg text-sm transition-colors border ${
                                 isCorrectOpt ? 'border-success/60 bg-success/10 text-success'
@@ -589,7 +590,7 @@ export default function ModuleQuizPage() {
                                 : isSelected ? 'border-secondary bg-secondary/20 text-white'
                                 : 'border-white/10 bg-white/5 text-white/70 hover:bg-white/10 hover:text-white disabled:cursor-default'
                               }`}>
-                              <span className="font-semibold mr-1.5">{OPTION_LABELS[slot]}.</span>{opt}
+                              <span className="font-semibold mr-1.5">{OPTION_LABELS[slot]}.</span>{opt}<AnswerOutcome correct={isCorrectOpt} wrong={isWrongOpt} />
                             </button>
                           )
                         })}
