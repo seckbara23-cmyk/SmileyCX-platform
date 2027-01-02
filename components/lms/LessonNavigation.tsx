@@ -203,7 +203,7 @@ export default function LessonNavigation({
               <ChevronLeft className="w-4 h-4" /> Leçon précédente
             </Link>
           ) : (
-            <span className="inline-flex items-center gap-2 px-4 py-2.5 text-white/20 text-sm select-none">
+            <span className="inline-flex items-center gap-2 px-4 py-2.5 text-white/60 text-sm select-none">
               <ChevronLeft className="w-4 h-4" /> Première leçon
             </span>
           )}

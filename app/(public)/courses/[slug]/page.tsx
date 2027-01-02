@@ -677,7 +677,7 @@ export default async function CourseDetailPage({ params }: Props) {
                   does. */}
               {paidPurchaseAvailable && !user && (
                 <p className="text-xs text-cx-gray">
-                  <Link href="/login" className="text-primary hover:underline">Connexion</Link> requise avant l&apos;achat
+                  <Link href="/login" className="text-primary underline">Connexion</Link> requise avant l&apos;achat
                 </p>
               )}
 

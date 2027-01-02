@@ -1,6 +1,7 @@
 'use client'
 
 import {
+  type Announcements,
   DndContext,
   DragEndEvent,
   PointerSensor,
@@ -12,6 +13,7 @@ import {
 } from '@dnd-kit/core'
 import { CSS } from '@dnd-kit/utilities'
 import { GripVertical } from 'lucide-react'
+import AnswerOutcome from '@/components/quiz/AnswerOutcome'
 
 export interface DragMatchOptions {
   categories: { id: string; label: string }[]
@@ -44,7 +46,9 @@ function DraggableItem({
   wrong?: boolean
 }) {
   const { attributes, listeners, setNodeRef, transform, isDragging } =
-    useDraggable({ id, disabled })
+    // Dragging needs a pointer. The keyboard goes to the menus below, so it does not
+    // stop on an element that would do nothing.
+    useDraggable({ id, disabled, attributes: { tabIndex: -1, roleDescription: 'élément à glisser' } })
 
   const style = {
     transform: CSS.Translate.toString(transform),
@@ -71,12 +75,7 @@ function DraggableItem({
         <GripVertical className="w-3 h-3 text-white/30 shrink-0" />
       )}
       <span>{label}</span>
-      {correct && (
-        <span className="ml-1 text-green-400 text-xs font-bold">✓</span>
-      )}
-      {wrong && (
-        <span className="ml-1 text-red-400 text-xs font-bold">✗</span>
-      )}
+      <AnswerOutcome correct={correct} wrong={wrong} />
     </div>
   )
 }
@@ -176,8 +175,21 @@ export default function DragMatchQuestion({
     }
   }
 
+  // The library speaks English and names the elements by their identifiers.
+  const label = (id: string | number | undefined) => [...items, ...categories].find(x => x.id === id)?.label ?? 'les éléments à placer'
+  const announcements: Announcements = {
+    onDragStart: ({ active }) => `« ${label(active.id)} » est pris.`,
+    onDragOver:  ({ over }) => (over ? `Au-dessus de : ${label(over.id)}.` : undefined),
+    onDragEnd:   ({ active, over }) => (over ? `« ${label(active.id)} » est placé dans : ${label(over.id)}.` : `« ${label(active.id)} » n'a pas bougé.`),
+    onDragCancel: ({ active }) => `« ${label(active.id)} » n'a pas bougé.`,
+  }
+
   return (
-    <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+    <DndContext
+      sensors={sensors}
+      onDragEnd={handleDragEnd}
+      accessibility={{ announcements, screenReaderInstructions: { draggable: 'Pour répondre au clavier, utilisez les menus qui suivent les éléments à placer.' } }}
+    >
       {/* Instructions */}
       {!submitted && (
         <p className="text-xs text-white/60 mb-3">
@@ -228,18 +240,20 @@ export default function DragMatchQuestion({
         </div>
       </div>
 
-      {/* Mobile dropdown fallback — shown on small screens alongside drag */}
+      {/* One menu per element: always shown on a phone; on a larger screen it appears
+          when the keyboard reaches it, because dragging needs a pointer. */}
       {!submitted && (
-        <div className="mt-4 space-y-2 sm:hidden">
+        <div className="mt-4 space-y-2 sm:sr-only sm:focus-within:not-sr-only sm:focus-within:mt-4">
           <p className="text-[11px] text-white/60">
-            Sur mobile, vous pouvez aussi utiliser les menus :
+            Vous pouvez aussi répondre avec les menus :
           </p>
           {items.map(item => (
             <div key={item.id} className="flex items-center gap-2">
-              <span className="text-xs text-white/70 flex-1 min-w-0 truncate">
+              <span className="text-xs text-white/70 flex-1 min-w-0 break-words">
                 {item.label}
               </span>
               <select
+                aria-label={`Catégorie pour « ${item.label} »`}
                 value={placements[item.id] ?? ''}
                 onChange={e => {
                   const catId = e.target.value
@@ -251,11 +265,11 @@ export default function DragMatchQuestion({
                     onPlacementsChange({ ...placements, [item.id]: catId })
                   }
                 }}
-                className="shrink-0 text-xs bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-white"
+                className="shrink-0 max-w-[50%] text-xs bg-white/10 border border-white/20 rounded-lg px-2 py-1.5 text-white"
               >
-                <option value="">— Choisir —</option>
+                <option value="" className="bg-white text-dark">— Choisir —</option>
                 {categories.map(cat => (
-                  <option key={cat.id} value={cat.id}>
+                  <option key={cat.id} value={cat.id} className="bg-white text-dark">
                     {cat.label}
                   </option>
                 ))}

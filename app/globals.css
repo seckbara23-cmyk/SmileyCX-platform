@@ -283,7 +283,7 @@
 }
 .cert-sig-role {
   font-size: 0.65rem;
-  color: #9ca3af;
+  color: var(--xp-text-muted);
   margin-top: 1px;
 }
 .cert-footer {
@@ -293,7 +293,7 @@
   padding-top: 16px;
   border-top: 1px solid rgba(0,0,0,0.05);
   font-size: 0.7rem;
-  color: #9ca3af;
+  color: var(--xp-text-muted);
 }
 .cert-number {
   font-family: ui-monospace, 'Cascadia Code', monospace;
