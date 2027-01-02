@@ -4,6 +4,7 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { logAuditEvent } from '@/lib/audit/log'
 import { readAll, toCsv } from '@/lib/admin/payments-report'
 import { frenchDay, lastDay } from '@/lib/enterprise'
+import { revisedEnds } from '@/lib/enterprise/access-terms'
 
 export const dynamic = 'force-dynamic'
 
@@ -12,7 +13,8 @@ const one = <T,>(v: One<T>): T | null => (Array.isArray(v) ? v[0] ?? null : v)
 const plain = (status: number, text: string) => new Response(text, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } })
 
 interface Seat {
-  course_id: string; holder_user_id: string | null; holder_email: string | null; access_starts_at: string | null; access_expires_at: string | null
+  course_id: string; holder_user_id: string | null; holder_email: string | null; entitlement_id: string | null
+  access_starts_at: string | null; access_expires_at: string | null
 }
 interface Line { course_id: string; courses: One<{ code: string | null; title: string }> }
 interface Certificate { user_id: string; course_id: string; certificate_number: string; issued_at: string | null }
@@ -21,6 +23,9 @@ interface Certificate { user_id: string; course_id: string; certificate_number: 
  * The follow-up of one company order (sales terms, art. 10.4): who has which
  * course, how far, and the certificates. For the administrator to pass on to
  * the person the company named.
+ *
+ * The end of the contract and the end after an extension are two columns: the
+ * second is empty unless an administrator gave more time.
  *
  * Only what art. 10.4 lists, only this order's courses and present holders.
  * Lesson openings and exam scores are deliberately absent: the privacy policy
@@ -41,13 +46,16 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
 
   const [seats, lines] = await Promise.all([
     readAll<Seat>((from, to) => db.from('enterprise_licenses')
-      .select('course_id, holder_user_id, holder_email, access_starts_at, access_expires_at')
+      .select('course_id, holder_user_id, holder_email, entitlement_id, access_starts_at, access_expires_at')
       .eq('order_id', id).eq('status', 'assigned').order('course_id').order('seat_no').order('id').range(from, to)),
     // A licence knows its course through the order line; only the line is linked to the catalogue.
     readAll<Line>((from, to) => db.from('enterprise_order_lines').select('course_id, courses(code, title)').eq('order_id', id).order('id').range(from, to)),
   ])
   if (!seats.complete || !lines.complete) return refused()
   const titles = new Map(lines.rows.map(l => [l.course_id, [one(l.courses)?.code, one(l.courses)?.title].filter(Boolean).join(' — ')]))
+
+  const revised = await revisedEnds(db, seats.rows)
+  if (!revised) return refused()
 
   const courseIds = [...new Set(seats.rows.map(s => s.course_id))]
   const holders = [...new Set(seats.rows.map(s => s.holder_user_id).filter((v): v is string => Boolean(v)))]
@@ -91,10 +99,12 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     const total = lessonCount.get(s.course_id) ?? 0
     const finished = done.get(key(s.holder_user_id, s.course_id)) ?? 0
     const certificate = certificates.get(key(s.holder_user_id, s.course_id))
+    const end = s.entitlement_id ? revised.get(s.entitlement_id) : undefined
     return [
       s.holder_user_id ? names.get(s.holder_user_id) ?? '' : 'Compte supprimé', s.holder_email,
       titles.get(s.course_id) ?? '',
       s.access_starts_at ? frenchDay(s.access_starts_at) : '', s.access_expires_at ? frenchDay(lastDay(s.access_expires_at)) : '',
+      end ? frenchDay(lastDay(end)) : '',
       finished, total, total ? `${Math.floor((finished / total) * 100)} %` : '',
       certificate ? 'oui' : 'non', certificate?.certificate_number, certificate?.issued_at ? frenchDay(certificate.issued_at) : '',
     ]
@@ -107,7 +117,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ id:
     method: 'admin_panel', outcome: 'success', metadata: { orderId: id, reference, organizationId: organization_id, rows: rows.length },
   })
   const csv = toCsv(
-    ['Collaborateur', 'E-mail', 'Formation', 'Accès du', 'Accès jusqu’au', 'Leçons terminées', 'Leçons de la formation', 'Avancement', 'Certificat obtenu', 'Numéro du certificat', 'Date du certificat'],
+    ['Collaborateur', 'E-mail', 'Formation', 'Accès du', 'Fin prévue au contrat', 'Fin révisée de l’accès', 'Leçons terminées', 'Leçons de la formation', 'Avancement', 'Certificat obtenu', 'Numéro du certificat', 'Date du certificat'],
     rows,
   )
   return new Response(csv, {

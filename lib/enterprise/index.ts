@@ -44,6 +44,8 @@ export const LICENSE_OPEN_LABELS: Record<string, string> = {
 /** Access lasts six months from its assignment (CGV, art. 10.3). */
 export const ACCESS_MONTHS = 6
 export const QUOTE_VALID_DAYS = 30
+/** An access goes past its six months only for a service failure, described in at least this many characters. */
+export const SERVICE_FAILURE_REASON_MIN = 15
 /** Seats of one order, and rows of one import. Matches 071. */
 export const MAX_LICENSES = 1000
 /** From this many people the price is agreed, not computed. */
@@ -186,6 +188,16 @@ export function frenchDay(value: string | null | undefined): string {
 /** The last day of a window that ends AT this instant (access, or assignment). */
 export function lastDay(endsAt: string): string {
   return isoDay(new Date(new Date(endsAt).getTime() - 1))
+}
+
+/** Six calendar months later, as the database counts them: 31 August gives the last day of February. */
+export function sixMonthsAfter(startsAt: string): string {
+  const d = new Date(startsAt)
+  const day = d.getUTCDate()
+  d.setUTCDate(1)
+  d.setUTCMonth(d.getUTCMonth() + ACCESS_MONTHS)
+  d.setUTCDate(Math.min(day, new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 0)).getUTCDate()))
+  return d.toISOString()
 }
 
 /** An unpaid quote past its 30 days. A payment made in time can still be recorded. */

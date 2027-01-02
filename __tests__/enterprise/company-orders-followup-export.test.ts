@@ -44,9 +44,10 @@ beforeEach(() => {
     tables: {
       enterprise_orders: [{ id: ORDER, reference: 'ENT-261230-ABC123', organization_id: 'org-1' }],
       enterprise_licenses: [
-        seat({ holder_user_id: 'u-1', holder_email: 'awa@example.test' }), seat({ holder_user_id: 'u-2', holder_email: 'bob@example.test' }),
+        seat({ holder_user_id: 'u-1', holder_email: 'awa@example.test', entitlement_id: 'e-1' }), seat({ holder_user_id: 'u-2', holder_email: 'bob@example.test', entitlement_id: 'e-2' }),
         seat({ status: 'transferred', holder_user_id: 'u-3', holder_email: 'former@example.test' }), seat({ status: 'unassigned', holder_user_id: null, holder_email: null }),
       ],
+      entitlements: [{ id: 'e-1', expires_at: '2027-07-02T09:00:00+00:00' }, { id: 'e-2', expires_at: '2027-07-02T09:00:00+00:00' }],
       enterprise_order_lines: [{ order_id: ORDER, course_id: 'c-1', courses: { code: 'C1-F1', title: 'Accueil' } }],
       lessons: [1, 2, 3].map(n => ({ id: `l-${n}`, modules: { course_id: 'c-1' } })),
       profiles: [{ id: 'u-1', full_name: 'Awa Ndiaye' }, { id: 'u-2', full_name: '=cmd()' }],
@@ -67,10 +68,20 @@ describe('the follow-up of a company order', () => {
     expect(res.headers.get('cache-control')).toBe('no-store')
     expect(res.headers.get('content-disposition')).toMatch(/^attachment; filename="suivi-ENT-261230-ABC123-\d{4}-\d\d-\d\d\.csv"$/)
     expect(lines).toHaveLength(3)
-    expect(lines[1]).toBe('"Awa Ndiaye";"awa@example.test";"C1-F1 — Accueil";"2 janvier 2027";"2 juillet 2027";"3";"3";"100 %";"oui";"XPC-2027-1";"1er février 2027"')
+    expect(lines[1]).toBe('"Awa Ndiaye";"awa@example.test";"C1-F1 — Accueil";"2 janvier 2027";"2 juillet 2027";"";"3";"3";"100 %";"oui";"XPC-2027-1";"1er février 2027"')
     // A lesson of another course is not counted, and a name cannot become a formula.
     expect(lines[2]).toContain('"\'=cmd()";"bob@example.test"')
     expect(lines[2]).toContain('"1";"3";"33 %";"non";"";""')
+  })
+
+  it('after an extension, gives the end of the contract and the revised end, each in its column', async () => {
+    s.tables.entitlements[0].expires_at = '2027-07-20T09:00:00+00:00'
+    const lines = (await (await get()).text()).trim().split('\r\n')
+    expect(lines[0]).toContain('"Accès du";"Fin prévue au contrat";"Fin révisée de l’accès"')
+    expect(lines[1]).toContain('"2 janvier 2027";"2 juillet 2027";"20 juillet 2027"')
+    expect(lines[2]).toContain('"2 janvier 2027";"2 juillet 2027";""')
+    // The reason is the platform's record, not the company's.
+    expect(s.read).not.toContain('audit_log')
   })
 
   it('never reads an opening or a score', async () => {
@@ -93,7 +104,7 @@ describe('the follow-up of a company order', () => {
     expect(JSON.stringify(s.audits)).not.toContain('example.test"}')
   })
 
-  it.each(['enterprise_orders', 'enterprise_licenses', 'enterprise_order_lines', 'lessons', 'profiles', 'lesson_progress', 'certificates'])('refuses rather than hand over a partial file: %s unreadable', async table => {
+  it.each(['enterprise_orders', 'enterprise_licenses', 'enterprise_order_lines', 'entitlements', 'lessons', 'profiles', 'lesson_progress', 'certificates'])('refuses rather than hand over a partial file: %s unreadable', async table => {
     s.fail = table
     expect((await get()).status).toBe(503)
     expect(s.audits).toEqual([])

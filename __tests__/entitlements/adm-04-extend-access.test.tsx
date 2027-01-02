@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react'
 import { extendedExpiry, MAX_EXTENSION_DAYS } from '@/lib/entitlements'
+import { sixMonthsAfter } from '@/lib/enterprise'
 
 type Row = Record<string, unknown>
 const db = vi.hoisted(() => ({
@@ -14,12 +15,14 @@ const db = vi.hoisted(() => ({
   /** What another administrator does between the read and the write. */
   meanwhile: null as Record<string, unknown> | null,
   writes: [] as { table: string; patch: Record<string, unknown> }[], tables: new Set<string>(),
-  audit: [] as Record<string, unknown>[], admin: true,
+  audit: [] as Record<string, unknown>[], admin: true, logs: true,
+  /** The answers of `enterprise_licenses`, in order: the licence of this access, then the first holder of its seat. */
+  licences: [] as { data: unknown; error: unknown }[],
 }))
 vi.mock('@/lib/auth/session', () => ({
   requirePlatformAdmin: async () => { if (!db.admin) throw new Error('REDIRECT:/login'); return { id: 'admin-1', email: 'admin@example.test' } },
 }))
-vi.mock('@/lib/audit/log', () => ({ logAuditEvent: async (e: Row) => { db.audit.push(e); return true } }))
+vi.mock('@/lib/audit/log', () => ({ logAuditEvent: async (e: Row) => { if (!db.logs) return false; db.audit.push(e); return true } }))
 vi.mock('@/lib/rate-limit', () => ({ rateLimitDb: async () => ({ success: true }) }))
 vi.mock('next/headers', () => ({ headers: async () => new Headers({ 'x-forwarded-for': '203.0.113.9' }) }))
 vi.mock('next/cache', () => ({ revalidatePath: () => {} }))
@@ -27,6 +30,11 @@ vi.mock('@/lib/supabase/admin', () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       db.tables.add(table)
+      if (table === 'enterprise_licenses') {
+        const l: Record<string, unknown> = { maybeSingle: async () => db.licences.shift() ?? { data: null, error: null } }
+        for (const k of ['select', 'eq', 'not', 'order', 'limit']) l[k] = () => l
+        return l
+      }
       let patch: Row | null = null
       const where: [string, unknown][] = []
       const matches = () => !!db.row && where.every(([k, v]) => db.row![k] === v)
@@ -61,7 +69,7 @@ const END = inDays(20)
 beforeEach(() => {
   Object.assign(db, {
     row: { id: 'e-1', user_id: 'u-1', course_id: 'c-1', status: 'ACTIVE', source: 'INDIVIDUAL_PURCHASE', starts_at: inDays(-160), expires_at: END },
-    readError: null, writeError: null, meanwhile: null, writes: [], tables: new Set(), audit: [], admin: true,
+    readError: null, writeError: null, meanwhile: null, writes: [], tables: new Set(), audit: [], admin: true, logs: true, licences: [],
   })
 })
 afterEach(cleanup)
@@ -92,6 +100,12 @@ describe('the new end date', () => {
     expect(extendedExpiry(cur, '2028-06-30', NOW).ok).toBe(true)
     expect(extendedExpiry(cur, '2029-06-30', NOW).ok).toBe(false)
     expect(MAX_EXTENSION_DAYS).toBe(366)
+  })
+  it('an access that ends at midnight: the day chosen is its last day', () => {
+    const midnight = '2027-07-01T00:00:00+00:00'   // last day: 30 June
+    expect(extendedExpiry(midnight, '2027-07-15', NOW)).toEqual({ ok: true, expiresAt: '2027-07-16T00:00:00.000Z' })
+    expect(extendedExpiry(midnight, '2027-06-30', NOW).ok).toBe(false)
+    expect(extendedExpiry(midnight, '2027-07-31', NOW)).toEqual({ ok: true, expiresAt: '2027-08-01T00:00:00.000Z' })
   })
   it('has nothing to extend without an end date', () => {
     expect(extendedExpiry(null, '2027-07-30', NOW).ok).toBe(false)
@@ -150,6 +164,106 @@ describe('extending an access', () => {
     db.admin = false
     await expect(extendEntitlement('e-1', day(inDays(50)), 'Accord écrit')).rejects.toThrow('REDIRECT')
     expect(db.tables.size).toBe(0)
+  })
+})
+
+describe('no trace, no extension', () => {
+  it('puts the date back when the log cannot be written', async () => {
+    db.logs = false
+    const r = await extendEntitlement('e-1', day(inDays(50)), 'Panne de trois jours')
+    expect(r).toMatchObject({ ok: false, message: expect.stringContaining('elle a été annulée') })
+    expect(db.writes).toHaveLength(2)
+    expect(db.row!.expires_at).toBe(END)
+  })
+})
+
+describe('a company access', () => {
+  const start = (n: number) => inDays(n)
+  /** Given 170 days ago, for six months: about ten days left. */
+  const company = (licence: Row | null, firstStart: string | null = null) => {
+    const s = start(-170)
+    Object.assign(db.row!, { source: 'CORPORATE_LICENSE', starts_at: s, expires_at: sixMonthsAfter(s) })
+    db.licences = [{ data: licence, error: null }, { data: firstStart ? { access_starts_at: firstStart } : null, error: null }]
+    return sixMonthsAfter(s)
+  }
+  const licence = (end: string) => ({ line_id: 'l-1', seat_no: 1, access_expires_at: end })
+  const LONG = 'Panne du 3 au 5 mars, site inaccessible'
+
+  it('past six months, is refused without a confirmed service failure', async () => {
+    const end = company(null)
+    db.licences = [{ data: licence(end), error: null }, { data: { access_starts_at: db.row!.starts_at }, error: null }]
+    const r = await extendEntitlement('e-1', day(inDays(40)), LONG)
+    expect(r.ok).toBe(false)
+    expect(r.message).toMatch(/fin des six mois, seule une panne du service permet de prolonger/)
+    expect(db.writes).toEqual([])
+    expect(db.audit).toEqual([])
+  })
+  it('the confirmation must be a real yes, and the failure described', async () => {
+    for (const [why, failure] of [[LONG, 'true'], [LONG, 1], ['Panne', true]] as [string, unknown][]) {
+      const end = company(null)
+      db.licences = [{ data: licence(end), error: null }, { data: { access_starts_at: db.row!.starts_at }, error: null }]
+      expect((await extendEntitlement('e-1', day(inDays(40)), why, failure as boolean)).ok).toBe(false)
+    }
+    expect(db.writes).toEqual([])
+  })
+  it('with both, is extended, and the log keeps the end of the contract', async () => {
+    const end = company(null)
+    db.licences = [{ data: licence(end), error: null }, { data: { access_starts_at: db.row!.starts_at }, error: null }]
+    expect(await extendEntitlement('e-1', day(inDays(40)), LONG, true)).toEqual({ ok: true, message: 'Accès prolongé.' })
+    expect(db.writes).toEqual([{ table: 'entitlements', patch: { expires_at: expect.any(String) } }])
+    expect(db.audit).toEqual([expect.objectContaining({ outcome: 'success', actorId: 'admin-1', reason: LONG,
+      metadata: expect.objectContaining({ serviceFailure: true, contractualExpiresAt: end, previousExpiresAt: end, newExpiresAt: db.writes[0].patch.expires_at }) })])
+  })
+  it('inside its six months, a shorter end chosen by the company moves with a reason only', async () => {
+    const full = company(null), short = inDays(2)
+    db.row!.expires_at = short
+    db.licences = [{ data: licence(short), error: null }, { data: { access_starts_at: db.row!.starts_at }, error: null }]
+    expect((await extendEntitlement('e-1', day(inDays(6)), 'Accord écrit')).ok).toBe(true)
+    expect(new Date(db.row!.expires_at as string) < new Date(full)).toBe(true)
+    expect(db.audit[0]).toMatchObject({ metadata: { serviceFailure: false, contractualExpiresAt: short } })
+  })
+  it('a licence taken over from a colleague counts from the first holder', async () => {
+    const first = start(-170), end = sixMonthsAfter(first)
+    Object.assign(db.row!, { source: 'CORPORATE_LICENSE', starts_at: start(-5), expires_at: end })
+    db.licences = [{ data: licence(end), error: null }, { data: { access_starts_at: first }, error: null }]
+    expect((await extendEntitlement('e-1', day(inDays(40)), LONG)).ok).toBe(false)
+  })
+  it('granted by hand, or before the licences exist, counts from its own start', async () => {
+    for (const answer of [{ data: null, error: null }, { data: null, error: { code: 'PGRST205' } }]) {
+      company(null); db.licences = [answer]
+      expect((await extendEntitlement('e-1', day(inDays(40)), LONG)).ok).toBe(false)
+      db.licences = [answer]
+      expect((await extendEntitlement('e-1', day(inDays(40)), LONG, true)).ok).toBe(true)
+      expect(db.audit.at(-1)).toMatchObject({ metadata: { contractualExpiresAt: null, serviceFailure: true } })
+    }
+  })
+  it('is refused when the contract cannot be read', async () => {
+    const end = company(null)
+    for (const answers of [[{ data: null, error: { code: '57014' } }], [{ data: licence(end), error: null }, { data: null, error: { code: '57014' } }], [{ data: licence(end), error: null }, { data: null, error: null }]]) {
+      db.licences = [...answers]
+      expect((await extendEntitlement('e-1', day(inDays(40)), LONG, true)).message).toContain('n’ont pas pu être lues')
+    }
+    expect(db.writes).toEqual([])
+  })
+  it('six months are calendar months, as in the database', () => {
+    expect(sixMonthsAfter('2027-01-02T09:00:00Z')).toBe('2027-07-02T09:00:00.000Z')
+    expect(sixMonthsAfter('2027-08-31T10:00:00Z')).toBe('2028-02-29T10:00:00.000Z')
+    expect(sixMonthsAfter('2026-08-30T00:00:00Z')).toBe('2027-02-28T00:00:00.000Z')
+  })
+  it('the window asks for the confirmation on a company access only', async () => {
+    const end = company(null)
+    db.licences = [{ data: licence(end), error: null }, { data: { access_starts_at: db.row!.starts_at }, error: null }]
+    render(<EntitlementControls entitlementId="e-1" status="ACTIVE" expiresAt={end} company />)
+    fireEvent.click(screen.getByRole('button', { name: 'Prolonger' }))
+    fireEvent.change(screen.getByLabelText(/^Motif/), { target: { value: LONG } })
+    fireEvent.click(screen.getByLabelText(/Une panne du service/))
+    fireEvent.click(screen.getByRole('button', { name: 'Prolonger cet accès' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(db.audit[0]).toMatchObject({ metadata: { serviceFailure: true } })
+    cleanup()
+    render(<EntitlementControls entitlementId="e-1" status="ACTIVE" expiresAt={END} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Prolonger' }))
+    expect(screen.queryByLabelText(/Une panne du service/)).toBeNull()
   })
 })
 

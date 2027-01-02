@@ -10,6 +10,8 @@ import {
   LICENSE_OPEN_LABELS, LICENSE_STATUS_LABELS, PAYMENT_METHOD_LABELS, enterpriseErrorMessage, formatFcfa, frenchDay,
   isQuoteExpired, isoDay, lastDay, orderLabel, quoteText, type EnterpriseLicenseStatus, type EnterprisePaymentMethod,
 } from '@/lib/enterprise'
+import { revisedEnds } from '@/lib/enterprise/access-terms'
+import { readAccessExtensions } from '@/lib/audit/log'
 import { BillingForm, CancelForm, CopyQuote, ExpireButton, ImportPanel, PaymentForm, ReverseForm, TransferForm } from './OrderControls'
 
 export const metadata: Metadata = { title: 'Admin — Commande entreprise' }
@@ -32,7 +34,7 @@ interface Payment {
 }
 interface Seat {
   id: string; course_id: string; seat_no: number; status: EnterpriseLicenseStatus; holder_user_id: string | null; holder_email: string | null
-  access_starts_at: string | null; access_expires_at: string | null
+  entitlement_id: string | null; access_starts_at: string | null; access_expires_at: string | null
 }
 interface Batch { id: string; file_name: string | null; status: string; row_count: number; error_count: number; committed_count: number | null; created_at: string }
 interface Event { id: number; occurred_at: string; kind: string; actor_id: string | null; detail: { reason?: string } | null }
@@ -81,7 +83,7 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
     db.from('enterprise_order_lines').select('id, course_id, quantity, unit_price, line_total, courses(code, title)').eq('order_id', id),
     db.from('enterprise_order_payments').select('*').eq('order_id', id).order('recorded_at', { ascending: false }),
     readAll<Seat>((from, to) => db.from('enterprise_licenses')
-      .select('id, course_id, seat_no, status, holder_user_id, holder_email, access_starts_at, access_expires_at')
+      .select('id, course_id, seat_no, status, holder_user_id, holder_email, entitlement_id, access_starts_at, access_expires_at')
       .eq('order_id', id).order('course_id').order('seat_no').order('created_at').range(from, to)),
     db.from('enterprise_import_batches').select('id, file_name, status, row_count, error_count, committed_count, created_at')
       .eq('order_id', id).order('created_at', { ascending: false }).limit(5),
@@ -99,6 +101,12 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
   const code = new Map(lines.map(l => [l.course_id, l.courses?.code ?? '—']))
   // By course code, as in the quote; the reading order (number, then date) is kept within a course.
   const seats = [...seatRes.rows].sort((a, b) => (code.get(a.course_id) ?? '').localeCompare(code.get(b.course_id) ?? ''))
+
+  // An extension moves the access, never the licence: the end of the contract stays readable beside it.
+  const accessIds = seats.map(s => s.entitlement_id).filter((v): v is string => Boolean(v))
+  const holderIds = [...new Set(seats.map(s => s.holder_user_id).filter((v): v is string => Boolean(v)))]
+  const [revised, extensions] = await Promise.all([revisedEnds(db, seats), readAccessExtensions(accessIds, holderIds)])
+  const extensionsUnread = revised === null || extensions === null
 
   // Names for the holders and for the administrators who acted.
   const ids = [...new Set([...seats.map(s => s.holder_user_id), ...payments.flatMap(p => [p.recorded_by, p.reversed_by]), ...events.map(e => e.actor_id)]
@@ -236,7 +244,12 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
       <Section title="Licences" aside={periodOver && seats.some(s => s.status === 'unassigned') ? <ExpireButton orderId={id} /> : undefined}>
         <p className="text-[11px] text-cx-gray mb-3">
           Chaque accès dure 6 mois à partir de son attribution. Une licence peut changer de titulaire seulement si sa formation n’a jamais été ouverte ; la date de fin ne change pas.
+          Au-delà de six mois, seule une panne du service permet de prolonger un accès, avec un motif (menu « Accès formations »).
         </p>
+        {extensionsUnread && <p role="alert" className="text-xs text-error font-semibold mb-3">Les prolongations n’ont pas pu être lues : les dates de fin affichées sont celles du contrat. Actualisez la page.</p>}
+        {revised !== null && revised.size > 0 && (
+          <p className="text-[11px] text-cx-gray mb-3">Une fin révisée vaut pour son titulaire seulement : un transfert reprend la fin prévue au contrat.</p>
+        )}
         {seats.some(s => s.status === 'assigned') && (
           <p className="text-xs text-cx-gray mb-3">
             {/* A file, not a page: a plain link, never prefetched. */}
@@ -259,7 +272,11 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
                       : null}
                     {s.holder_email ? <span className="block text-cx-gray">{s.holder_email}</span> : '—'}
                   </td>
-                  <td className="px-3 py-2 text-cx-gray">{s.access_starts_at && s.access_expires_at ? `du ${frenchDay(s.access_starts_at)} au ${frenchDay(lastDay(s.access_expires_at))}` : '—'}</td>
+                  <td className="px-3 py-2 text-cx-gray">{s.access_starts_at && s.access_expires_at ? `du ${frenchDay(s.access_starts_at)} au ${frenchDay(lastDay(s.access_expires_at))}` : '—'}
+                    {s.entitlement_id && revised?.has(s.entitlement_id) && (
+                      <span className="block text-dark font-semibold">Fin révisée : {frenchDay(lastDay(revised.get(s.entitlement_id)!))}</span>
+                    )}
+                  </td>
                   <td className="px-3 py-2 text-cx-gray">{s.status === 'assigned' ? LICENSE_OPEN_LABELS[openState.get(s.id) ?? 'unavailable'] : ''}</td>
                   {/* Offered on every assigned licence: a refused transfer must say why. */}
                   <td className="px-3 py-2 text-right">{s.status === 'assigned' && !periodOver && <TransferForm licenseId={s.id} />}</td>
@@ -272,6 +289,11 @@ export default async function EnterpriseOrderPage({ params }: { params: Promise<
 
       <Section title="Historique">
         <ul className="text-xs text-cx-gray flex flex-col gap-1">
+          {(extensions ?? []).map(x => (
+            <li key={`extension-${x.id}`}>
+              {new Date(x.created_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' })} · <span className="text-dark">Accès prolongé{x.metadata?.newExpiresAt ? ` jusqu’au ${frenchDay(lastDay(x.metadata.newExpiresAt))}` : ''}</span> · {x.actor_email ?? 'compte supprimé'}{x.reason ? ` · ${x.reason}` : ''}
+            </li>
+          ))}
           {events.map(e => (
             <li key={e.id}>
               {new Date(e.occurred_at).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'UTC' })} · <span className="text-dark">{EVENTS[e.kind] ?? e.kind}</span> · {who(e.actor_id)}{e.detail?.reason ? ` · ${e.detail.reason}` : ''}
