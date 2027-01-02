@@ -38,20 +38,24 @@ vi.mock('@/app/actions/bictorys-checkout', () => ({
 beforeEach(() => { startCheckout.mockClear() })
 afterEach(() => cleanup())
 
-// The version of each text is pinned here on purpose: a changed text is a new version, and
-// the change must be written in lib/legal/versions.ts (VERSION HISTORY) as well.
-const DOCS: [string, LegalText, string, string][] = [
-  ['CGU', CGU, TERMS_VERSION, '1.2'],
-  ['CGV', CGV, SALES_TERMS_VERSION, '1.2'],
-  ['privacy', PRIVACY, PRIVACY_VERSION, '1.2'],
-  ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION, '1.0'],
+// A changed text is a new version, and the change must be written in lib/legal/versions.ts
+// (VERSION HISTORY) as well. The number itself is pinned, on purpose, beside the wording it
+// covers: the CGV below, the others in the test of the change that published them.
+const DOCS: [string, LegalText, string][] = [
+  ['CGU', CGU, TERMS_VERSION],
+  ['CGV', CGV, SALES_TERMS_VERSION],
+  ['privacy', PRIVACY, PRIVACY_VERSION],
+  ['legal notice', LEGAL_NOTICE, LEGAL_NOTICE_VERSION],
 ]
 
 describe('XP-LAUNCH-FINAL-11 · the four texts', () => {
-  it.each(DOCS)('%s: its version is the number the platform records', (_n, doc, constant, version) => {
-    expect(doc.version).toBe(version)
-    expect(constant).toBe(version)
-    expect(read('lib/legal/versions.ts')).toContain(`* ${version} `)
+  it.each(DOCS)('%s: its version is the number the platform records, and the history explains it', (_n, doc, constant) => {
+    expect(doc.version).toBe(constant)
+    expect(read('lib/legal/versions.ts')).toMatch(new RegExp(`^ \\* ${constant.replace('.', '\\.')} `, 'm'))
+  })
+
+  it('the CGV are still version 1.2', () => {
+    expect(SALES_TERMS_VERSION).toBe('1.2')
   })
 
   it.each(DOCS)('%s: only the public text — none of the internal working notes', (_n, doc) => {
@@ -175,10 +179,10 @@ describe('XP-LAUNCH-FINAL-11 · the four pages', () => {
 
 describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
   it('accepts only all three boxes, exactly true, at the version on offer', () => {
-    expect(CHECKOUT_TERMS_VERSION).toBe('1.2+1.2')
+    expect(CHECKOUT_TERMS_VERSION).toBe('1.3+1.2')
     expect(checkCheckoutConsent(tickedCheckoutConsent())).toBe('accepted')
-    // A page still showing the texts that named the previous processor is asked to reload.
-    expect(checkCheckoutConsent({ ...tickedCheckoutConsent(), version: '1.0+1.0' })).toBe('stale')
+    // A page still showing earlier texts is asked to reload.
+    expect(checkCheckoutConsent({ ...tickedCheckoutConsent(), version: '1.2+1.2' })).toBe('stale')
     for (const bad of [null, undefined, 'yes', 1, {}, { ...tickedCheckoutConsent(), terms: false },
       { ...tickedCheckoutConsent(), immediateAccess: 'true' }, { ...tickedCheckoutConsent(), adultOrGuardian: undefined }]) {
       expect(checkCheckoutConsent(bad)).toBe('incomplete')
@@ -189,7 +193,7 @@ describe('XP-LAUNCH-FINAL-11 · the consent rule', () => {
   it('records the versions and the server time, never a browser\'s', () => {
     const at = new Date('2026-11-09T15:00:00.000Z')
     expect(checkoutConsentRecord(at)).toEqual({
-      cgu: '1.2', cgv: '1.2', acceptedAt: '2026-11-09T15:00:00.000Z',
+      cgu: '1.3', cgv: '1.2', acceptedAt: '2026-11-09T15:00:00.000Z',
       immediateAccessRequested: true, adultOrGuardianCertified: true,
     })
     // CX-BICTORYS-02: the Bictorys action records the consent the same way.
@@ -220,7 +224,7 @@ describe('XP-LAUNCH-FINAL-11 · the three boxes at checkout', () => {
     await panel()
     expect(screen.getByRole('link', { name: /Conditions générales d’utilisation/ }).getAttribute('href')).toBe('/terms')
     expect(screen.getByRole('link', { name: /Conditions générales de vente/ }).getAttribute('href')).toBe('/cgv')
-    expect(screen.getByRole('checkbox', { name: /version 1\.2.*version 1\.2/ })).toBeTruthy()
+    expect(screen.getByRole('checkbox', { name: /version 1\.3.*version 1\.2/ })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /activation immédiate.*ne me prive pas des droits que me reconnaît la législation sénégalaise/ })).toBeTruthy()
     expect(screen.getByRole('checkbox', { name: /18 ans ou plus, ou acheter en tant que parent ou représentant légal/ })).toBeTruthy()
   })

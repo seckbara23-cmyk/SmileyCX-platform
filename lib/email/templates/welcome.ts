@@ -1,3 +1,5 @@
+import { BRAND_NAME } from '@/lib/brand'
+
 export interface WelcomeEmailData {
   fullName:  string
   loginUrl:  string
@@ -9,7 +11,7 @@ export function welcomeEmailHtml({ fullName, loginUrl }: WelcomeEmailData): stri
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Bienvenue sur XP Client</title>
+  <title>Bienvenue sur ${BRAND_NAME}</title>
   <style>
     body { margin: 0; padding: 0; background: #F5F6F8; font-family: Montserrat, Inter, Arial, sans-serif; color: #1B2A4A; }
     .wrapper { max-width: 600px; margin: 40px auto; background: #ffffff; border-radius: 10px; overflow: hidden; box-shadow: 0 2px 12px rgba(0,0,0,.08); }
@@ -26,12 +28,12 @@ export function welcomeEmailHtml({ fullName, loginUrl }: WelcomeEmailData): stri
 <body>
   <div class="wrapper">
     <div class="header">
-      <h1>XP Client</h1>
+      <h1>${BRAND_NAME}</h1>
       <p>La plateforme de formation en expérience client</p>
     </div>
     <div class="body">
       <h2>Bienvenue, ${escHtml(fullName)} !</h2>
-      <p>Nous sommes ravis de vous accueillir sur XP Client. Votre compte est maintenant actif et prêt à l'emploi.</p>
+      <p>Nous sommes ravis de vous accueillir sur ${BRAND_NAME}. Votre compte est maintenant actif et prêt à l'emploi.</p>
       <p>Découvrez nos formations et commencez votre parcours vers l'excellence en expérience client.</p>
       <p style="text-align:center">
         <a class="btn" href="${escHtml(loginUrl)}">Accéder à la plateforme</a>
@@ -39,7 +41,7 @@ export function welcomeEmailHtml({ fullName, loginUrl }: WelcomeEmailData): stri
       <p style="font-size:13px;color:#aaa">Si vous n'avez pas créé ce compte, ignorez cet email.</p>
     </div>
     <div class="footer">
-      © ${new Date().getFullYear()} XP Client. Tous droits réservés.
+      © ${new Date().getFullYear()} ${BRAND_NAME}. Tous droits réservés.
     </div>
   </div>
 </body>
@@ -47,14 +49,14 @@ export function welcomeEmailHtml({ fullName, loginUrl }: WelcomeEmailData): stri
 }
 
 export function welcomeEmailText({ fullName, loginUrl }: WelcomeEmailData): string {
-  return `Bienvenue sur XP Client, ${fullName} !
+  return `Bienvenue sur ${BRAND_NAME}, ${fullName} !
 
 Votre compte est maintenant actif. Accédez à la plateforme ici :
 ${loginUrl}
 
 Si vous n'avez pas créé ce compte, ignorez cet email.
 
-© ${new Date().getFullYear()} XP Client`
+© ${new Date().getFullYear()} ${BRAND_NAME}`
 }
 
 function escHtml(s: string): string {

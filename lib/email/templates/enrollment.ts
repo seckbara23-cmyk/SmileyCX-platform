@@ -1,3 +1,5 @@
+import { BRAND_NAME } from '@/lib/brand'
+
 export interface EnrollmentEmailData {
   fullName:    string
   courseTitle: string
@@ -29,7 +31,7 @@ export function enrollmentEmailHtml({ fullName, courseTitle, courseUrl }: Enroll
 <body>
   <div class="wrapper">
     <div class="header">
-      <h1>XP Client</h1>
+      <h1>${BRAND_NAME}</h1>
       <p>La plateforme de formation en expérience client</p>
     </div>
     <div class="body">
@@ -45,7 +47,7 @@ export function enrollmentEmailHtml({ fullName, courseTitle, courseUrl }: Enroll
       </p>
     </div>
     <div class="footer">
-      © ${new Date().getFullYear()} XP Client. Tous droits réservés.
+      © ${new Date().getFullYear()} ${BRAND_NAME}. Tous droits réservés.
     </div>
   </div>
 </body>
@@ -60,7 +62,7 @@ Bonjour ${fullName},
 Votre inscription à "${courseTitle}" est confirmée. Commencez dès maintenant :
 ${courseUrl}
 
-© ${new Date().getFullYear()} XP Client`
+© ${new Date().getFullYear()} ${BRAND_NAME}`
 }
 
 function escHtml(s: string): string {

@@ -69,10 +69,10 @@ beforeEach(() => {
 
 // ═══════════════════════════════════════════════════════════════════════════
 describe('CER-02 · the issuer, the logo and the signature', () => {
-  it('the certificate issuer is XP Client Academy, and the legal brand stays where it belongs', async () => {
+  it('the certificate issuer is XP Client Academy, as everywhere else', async () => {
     const brand = await import('@/lib/brand')
     expect(brand.CERTIFICATE_ISSUER_NAME).toBe('XP Client Academy')
-    expect(brand.BRAND_LEGAL_NAME).toBe('XP Client Consulting')   // footer and metadata, unchanged
+    expect(brand.BRAND_LEGAL_NAME).toBe(brand.CERTIFICATE_ISSUER_NAME)
     for (const f of ['lib/pdf/CertificatePDF.tsx', 'app/(platform)/certificates/[certificateId]/CertificateView.tsx']) {
       expect(code(f), `${f} still names XP Client Consulting`).not.toContain('XP Client Consulting')
       expect(code(f)).toContain('CERTIFICATE_ISSUER_NAME')
