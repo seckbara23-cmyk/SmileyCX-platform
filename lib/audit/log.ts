@@ -104,6 +104,12 @@ export type AuditEventType =
   // QUI-14 — extra final-exam tries. Migration 072 writes the success in the
   // same transaction as the grant; the application writes refusals only.
   | 'assessment.attempts_granted'
+  // Voice training: the learner's consent to the voice processing, and the
+  // erasure of voice data. Counts and versions only, never a learner's words.
+  | 'voice.consent_accepted'
+  | 'voice.consent_withdrawn'
+  | 'voice.data_deleted'
+  | 'voice.retention_purged'
 
 export type AuditActorType = 'admin' | 'self' | 'system' | 'anonymous'
 export type AuditOutcome   = 'success' | 'failure'

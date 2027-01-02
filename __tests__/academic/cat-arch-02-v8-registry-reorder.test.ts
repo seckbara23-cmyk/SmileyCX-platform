@@ -73,10 +73,10 @@ describe('CAT-ARCH-02 — 057 exists, alone, as one transaction', () => {
     expect(f.filter(x => parseInt(x, 10) > 57))
       .toEqual(['058_payment_provider_foundation.sql', '059_payment_column_select_security.sql',
                 '060_payment_completion_contract.sql', '061_audit_log_privilege_hardening.sql',
-                '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '072_admin_support.sql', '073_shared_counter_privileges.sql'])
+                '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '066_voice_training_foundation.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '072_admin_support.sql', '073_shared_counter_privileges.sql'])
     for (const later of ['058_payment_provider_foundation.sql', '059_payment_column_select_security.sql',
                          '060_payment_completion_contract.sql', '061_audit_log_privilege_hardening.sql',
-                         '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '072_admin_support.sql', '073_shared_counter_privileges.sql']) {
+                         '062_atomic_payment_completion.sql', '063_payment_state_machine.sql', '064_payment_exceptions.sql', '065_commercial_offers.sql', '066_voice_training_foundation.sql', '067_commercial_price_audit.sql', '068_prospect_requests.sql', '069_certificate_eligibility.sql', '070_lesson_opens.sql', '072_admin_support.sql', '073_shared_counter_privileges.sql']) {
       const m = read('supabase/migrations/' + later).replace(/--[^\n]*/g, '')
       for (const t of ['course_codes', 'catalogues', 'courses', 'modules', 'lessons']) {
         // 067's one write to courses is pinned exactly below.

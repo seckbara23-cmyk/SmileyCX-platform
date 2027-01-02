@@ -326,7 +326,7 @@ describe('READY-P2 FIXED — unresolved payments are retried and reconciled', ()
 
   it('an hourly sweep is scheduled, authenticated and public on the cron host', () => {
     const cron = JSON.parse(read('vercel.json')) as { crons: { path: string; schedule: string }[] }
-    expect(cron.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
+    expect(cron.crons.filter(c => c.path.startsWith('/api/payments/'))).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
     const route = read('app/api/payments/paytech/reconcile/route.ts')
     expect(route).toMatch(/timingSafeEqual/)
     expect(route).toMatch(/CRON_SECRET/)
@@ -541,7 +541,7 @@ describe('vercel.json — this branch does not create a preview deployment', () 
   })
 
   it('still declares the sweep', () => {
-    expect(config.crons).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
+    expect(config.crons.filter(c => c.path.startsWith('/api/payments/'))).toEqual([{ path: '/api/payments/paytech/reconcile', schedule: '7 * * * *' }])
   })
 })
 

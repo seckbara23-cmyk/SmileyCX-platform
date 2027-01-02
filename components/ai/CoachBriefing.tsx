@@ -24,8 +24,8 @@ export default function CoachBriefing({ briefing, pending, startLabel, disabled,
 
       {/* Objective */}
       {briefing.objective_fr && (
-        <div className="px-4 py-3.5 rounded-xl bg-primary/[0.08] border border-primary/25">
-          <p className="text-[11px] font-bold text-primary/90 uppercase tracking-widest mb-1.5">
+        <div className="px-4 py-3.5 rounded-xl bg-secondary/[0.08] border border-secondary/25">
+          <p className="text-[11px] font-bold text-secondary uppercase tracking-widest mb-1.5">
             Objectif du jour
           </p>
           <p className="text-sm text-white/85 leading-relaxed">{briefing.objective_fr}</p>
@@ -49,7 +49,7 @@ export default function CoachBriefing({ briefing, pending, startLabel, disabled,
                 {[1, 2, 3, 4, 5].map(i => (
                   <span
                     key={i}
-                    className={`w-1.5 h-1.5 rounded-full ${i <= difficulty ? 'bg-primary' : 'bg-white/15'}`}
+                    className={`w-1.5 h-1.5 rounded-full ${i <= difficulty ? 'bg-secondary' : 'bg-white/15'}`}
                   />
                 ))}
               </span>
@@ -67,7 +67,7 @@ export default function CoachBriefing({ briefing, pending, startLabel, disabled,
           <ul className="flex flex-col gap-1.5">
             {briefing.goals_fr!.map((g, i) => (
               <li key={i} className="flex items-start gap-2 text-sm text-white/75 leading-relaxed">
-                <span className="text-primary mt-0.5">•</span> {g}
+                <span className="text-secondary mt-0.5">•</span> {g}
               </li>
             ))}
           </ul>
